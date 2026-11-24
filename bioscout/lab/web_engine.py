@@ -114,12 +114,14 @@ RESULT_FILES = {
     "ik": ("external_biomechanics", "joint_angles.mot"),
     "ik_errors": ("external_biomechanics", "_ik_marker_errors.sto"),
     "id": ("external_biomechanics", "inverse_dynamics.sto"),
-    "so": ("static_optimisation", "SO_StaticOptimization_force.sto"),
-    "so_activation": ("static_optimisation", "SO_StaticOptimization_activation.sto"),
-    "jra": ("joint_contact_forces", "Analyse_JRA_ReactionLoads_SO.sto"),
-    "mew_jra": ("mew", "JRA_ReactionLoads.sto"),
+    # layout 3.3.0: muscle solvers under muscle_forces/<method>/ (bioscout.simulate.mf_files)
+    "so": (os.path.join("muscle_forces", "so"), ("StaticOptimization_force.sto", "SO_StaticOptimization_force.sto")),
+    "so_activation": (os.path.join("muscle_forces", "so"), ("StaticOptimization_activation.sto",
+                                                            "SO_StaticOptimization_activation.sto")),
+    "jra": ("joint_contact_forces", ("jra_so.sto", "output_so.sto", "Analyse_JRA_ReactionLoads_SO.sto")),
+    "mew_jra": (os.path.join("muscle_forces", "mew"), "JRA_ReactionLoads.sto"),
     # The CEINMS reaction file has been named two ways across bioscout versions.
-    "ceinms_jra": ("joint_contact_forces", ("Analyse_JRA_ReactionLoads_CEINMS.sto", "output_ceinms.sto",
+    "ceinms_jra": ("joint_contact_forces", ("jra_ceinms.sto", "Analyse_JRA_ReactionLoads_CEINMS.sto", "output_ceinms.sto",
                                             "*ReactionLoads*CEINMS*.sto", "*ceinms*ReactionLoads*.sto")),
 }
 # The files whose existence means a step really finished.

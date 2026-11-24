@@ -65,11 +65,11 @@ OUTPUTS = {
     "ik":      "external_biomechanics/joint_angles.mot",
     "id":      "external_biomechanics/inverse_dynamics.sto",
     "ma":      "muscle_analysis/_MuscleAnalysis_Length.sto",
-    "so":      "static_optimisation/*force.sto",
-    "mm":      "muscle_analysis/_MuscleMoments_*_so.sto",
-    "jra":     "joint_contact_forces/output_so.sto",
-    "mew":     "mew/JRA_ReactionLoads.sto",
-    "contrib": "joint_contact_forces/contributions_so.sto",
+    "so":      "muscle_forces/so/*force.sto",
+    "mm":      "muscle_forces/so/_MuscleMoments_*.sto",
+    "jra":     "joint_contact_forces/jra_so.sto",
+    "mew":     "muscle_forces/mew/JRA_ReactionLoads.sto",
+    "contrib": "joint_contact_forces/contributions/so.sto",
 }
 LABEL = {"scale": "Scale", "ik": "IK", "id": "ID", "ma": "Muscle analysis",
          "so": "Static optimisation", "mm": "Muscle moments", "jra": "JRA",
@@ -829,7 +829,7 @@ def main(argv=None):
     p.add_argument("--project", default=str(DEFAULT_PROJECT))
     p.add_argument("--session", default=DEFAULT_SESSION,
                    help="session folder under simulations/ (default H1_orthoload/11_05_06)")
-    p.add_argument("--iteration", default="gpk")
+    p.add_argument("--iteration", default="gpk_v4_016")
     p.add_argument("--trial", default="Walking_01")
     p.add_argument("--out", default=None, help="output folder (default example_data/_bench/<now>)")
     p.add_argument("--keep-copies", action="store_true",

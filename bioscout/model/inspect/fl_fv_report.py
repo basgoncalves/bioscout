@@ -38,6 +38,7 @@ import glob
 import os
 import pickle
 from dataclasses import dataclass, field
+from bioscout.simulate.mf_files import pick as mf_pick
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -156,7 +157,7 @@ class BioscoutSource(FlFvSource):
         return os.path.join(self.root(), model, trial)
 
     def _exec_dir(self, model, trial):
-        base = os.path.join(self.trial_dir(model, trial), "ceinms")
+        base = mf_pick(os.path.join(self.trial_dir(model, trial), "muscle_forces", "ceinms"))
         hits = sorted(glob.glob(os.path.join(base, "Execution_a*_b*_g*"))) \
             or sorted(glob.glob(os.path.join(base, "Execution*")))
         return hits[-1] if hits else None
@@ -165,16 +166,16 @@ class BioscoutSource(FlFvSource):
     def force(self, model, trial, algo):
         if str(algo).upper() == "SO":
             from bioscout.simulate.so_files import pick, FORCE
-            return _first(pick(os.path.join(self.trial_dir(model, trial),
-                                            "static_optimisation", FORCE)))
+            return _first(pick(mf_pick(os.path.join(self.trial_dir(model, trial),
+                                            "muscle_forces", "so", FORCE))))
         d = self._exec_dir(model, trial)
         return _first(os.path.join(d, "MuscleForces.sto")) if d else None
 
     def activation(self, model, trial, algo):
         if str(algo).upper() == "SO":
             from bioscout.simulate.so_files import pick, ACTIVATION
-            return _first(pick(os.path.join(self.trial_dir(model, trial),
-                                            "static_optimisation", ACTIVATION)))
+            return _first(pick(mf_pick(os.path.join(self.trial_dir(model, trial),
+                                            "muscle_forces", "so", ACTIVATION))))
         d = self._exec_dir(model, trial)
         return _first(os.path.join(d, "Activations.sto")) if d else None
 

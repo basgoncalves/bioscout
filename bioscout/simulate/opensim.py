@@ -1746,7 +1746,7 @@ def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
 @_quiet_console
 def run_ma(osim_modelPath=None, ik_output=None,
          grf_xml=None, results_dir=None, coordinates=None,
-         solve_equilibrium=False, actuators=None, method=None):
+         solve_equilibrium=None, actuators=None, method=None):
     """Muscle analysis: MTU length + moment arms for the leg coordinates.
 
     method="opensim" is the default since 2026-11-04 (env BIOSCOUT_MA_METHOD / `bioscout
@@ -1759,7 +1759,10 @@ def run_ma(osim_modelPath=None, ik_output=None,
     needed only with solve_equilibrium=True).
     """
     method = (method or os.environ.get("BIOSCOUT_MA_METHOD") or "opensim").lower()   # 2026-11-04: full MuscleAnalysis by default
-    if solve_equilibrium:
+    if solve_equilibrium is None:            # 2026-11-23: on by default (ma_equilibrium setting) -- without it
+        solve_equilibrium = os.environ.get("BIOSCOUT_MA_EQUILIBRIUM", "1").strip().lower() not in (
+            "0", "false", "off", "no")       # every fibre length is 0.1 m and fibre velocity is nonsense
+    if solve_equilibrium and method == "opensim":
         method = "opensim"
     if osim_modelPath is None:
         osim_modelPath = input("Enter the path to the OpenSim model file (.osim): ").strip('"')
@@ -2260,7 +2263,9 @@ def run_jra(osim_modelPath=None, ik_output=None,
             if os.path.exists(new_jra_file):
                 os.remove(new_jra_file)
             os.rename(output_jra_file, new_jra_file)
-            print(f"[JRA] done -> {os.path.join(os.path.basename(os.path.dirname(new_jra_file)), os.path.basename(new_jra_file))}")
+            # the per-group runs of the contributions (scratch folders) report as a count, not a line each
+            if not re.search(r"_contrib_work|no_reserve|bioscout_contrib_", new_jra_file):
+                print(f"[JRA] done -> {os.path.join(os.path.basename(os.path.dirname(new_jra_file)), os.path.basename(new_jra_file))}")
     else:
         if os.path.exists(output_jra_file):
             print(f"[JRA] done -> {os.path.join(os.path.basename(setup_xml_parent), os.path.basename(output_jra_file))}")

@@ -35,10 +35,10 @@ STAGE_OUTPUTS = {
     "exbiomec": (os.path.join("external_biomechanics", "joint_angles.mot"),),
     "muscle_analysis": (os.path.join("muscle_analysis",
                                      "_MuscleAnalysis_Length.sto"),),
-    "so": (os.path.join("static_optimisation", "*force.sto"),),
-    "cmc": (os.path.join("joint_contact_forces", "output_cmc.sto"),),
-    "mew": (os.path.join("mew", "MuscleForces.sto"),),
-    "ceinms": (os.path.join("ceinms", "Execution_*", "MuscleForces.sto"),),
+    "so": (os.path.join("muscle_forces", "so", "*force.sto"),),
+    "cmc": (os.path.join("joint_contact_forces", "jra_cmc.sto"),),
+    "mew": (os.path.join("muscle_forces", "mew", "MuscleForces.sto"),),
+    "ceinms": (os.path.join("muscle_forces", "ceinms", "Execution_*", "MuscleForces.sto"),),
 }
 
 

@@ -161,6 +161,7 @@ def _so_force_set(forces_file, out_dir):
     so the decomposition misses them and its total falls short of output_so.sto.
     """
     for d in (os.path.dirname(os.path.abspath(forces_file)),
+              os.path.join(os.path.abspath(out_dir), "..", "..", "muscle_forces", "so"),
               os.path.join(os.path.abspath(out_dir), "..", "..", "static_optimisation")):
         f = os.path.normpath(os.path.join(d, "actuators_so.xml"))
         if os.path.exists(f):
@@ -387,7 +388,7 @@ NONMUSCLE_SOURCE = "Non-muscle (gravity+GRF+residuals)"
 
 def split_reserves(model_path, ik_file, grf_xml, forces_file, out_dir, jra_columns,
                    setup_template=None, replace=False, log=print,
-                   reserve_pattern=r"_reserve$"):
+                   reserve_pattern=r"_reserve$", force_set="auto"):
     """Split the reserves out of the non-muscle baseline of an existing
     `contributions.csv` (2026-10-12).
 
@@ -417,7 +418,8 @@ def split_reserves(model_path, ik_file, grf_xml, forces_file, out_dir, jra_colum
     if not reserves:
         log("[contrib] reserve split: no reserve columns in the forces file")
         return df
-    if not _so_force_set(forces_file, out_dir):
+    _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
+    if not _fs:
         log("[contrib] reserve split: no actuators_so.xml next to the forces -- the "
             "reserves are not in the model, so JRA would ignore them; skipped")
         return df
@@ -437,7 +439,7 @@ def split_reserves(model_path, ik_file, grf_xml, forces_file, out_dir, jra_colum
     try:
         os.chdir(wdir)
         _os.run_jra(osim_modelPath=model_path, ik_output=ik_file, grf_xml=grf_xml,
-                    setup_xml=setup_xml, actuators=_so_force_set(forces_file, out_dir),
+                    setup_xml=setup_xml, actuators=_fs,
                     muscle_force_path=tmp, saveFileName=sto)
     finally:
         os.chdir(cwd)
@@ -531,7 +533,7 @@ _CANON = [
     "Biceps Femoris", "Semimembranosus", "Semitendinosus", "Rectus Femoris",
     "Vasti", "Triceps Surae", "Iliopsoas", "Adductors (l/b/gr)",
     "Deep hip rotators", "Sartorius + TFL", "Tibialis posterior",
-    "Tibialis anterior", "Peroneals", "Toe flexors/ext",
+    "Tibialis anterior", "Peroneals", "Toe flexors/ext", "Gastrocnemius", "Soleus",
 ]
 
 
@@ -782,7 +784,9 @@ STACK_GROUPS = {   # paper group -> group-name stems (side prefix stripped, lowe
     "Hamstrings": ["hamstrings", "biceps femoris", "semimembranosus", "semitendinosus"],
     "Iliopsoas": ["hip flexors", "iliopsoas"],
     "Rectus femoris": ["rectus femoris"],
-    "Triceps surae": ["gastrocnemius", "soleus", "triceps surae"],
+    "Gastrocnemius": ["gastrocnemius", "gastrocnemii"],      # split from triceps surae 2026-11-24
+    "Soleus": ["soleus"],
+    "Triceps surae": ["triceps surae"],                      # runs grouped before the split (both together)
     "Vasti": ["vasti"],
 }
 # per_muscle=True runs name single muscles -> match by muscle-name prefix
@@ -790,7 +794,7 @@ STACK_MUSCLE_PREFIX = {
     "Adductors": ["addbrev", "addlong", "addmag"], "Gluteus maximus": ["glmax"],
     "Gluteus med+min": ["glmed", "glmin"],
     "Hamstrings": ["bflh", "bfsh", "semimem", "semiten"], "Iliopsoas": ["iliacus", "psoas"],
-    "Rectus femoris": ["recfem"], "Triceps surae": ["soleus", "gaslat", "gasmed"],
+    "Rectus femoris": ["recfem"], "Gastrocnemius": ["gaslat", "gasmed"], "Soleus": ["soleus"],
     "Vasti": ["vasint", "vaslat", "vasmed"],
 }
 STACK_ORDER = ["Intersegmental"] + list(STACK_GROUPS) + ["Other muscles", "Other leg (lumped)",
@@ -821,7 +825,8 @@ def _stack_colors():
     clearly different hue per group; same dict as actuators_so/plot.py."""
     return dict({"Intersegmental": "#b8a27a", "Adductors": "#2bb5c0", "Gluteus maximus": "#a266b1",
              "Gluteus med+min": "#5d8cb3", "Hamstrings": "#6b2f73", "Iliopsoas": "#dd7036",
-             "Rectus femoris": "#2f6b43", "Triceps surae": "#a41e23", "Vasti": "#6cc070",
+             "Rectus femoris": "#2f6b43", "Gastrocnemius": "#a41e23", "Soleus": "#e8899a",
+             "Triceps surae": "#7a1418", "Vasti": "#6cc070",
              "Other muscles": "0.8", "Reserve actuators": "0.35", "Other leg (lumped)": "#c9d6c3"})
 
 
@@ -940,6 +945,8 @@ def _measured_for(sto):
     measured_side. None when there is no implant data."""
     try:
         jcf = os.path.dirname(os.path.abspath(sto))
+        if os.path.basename(jcf) == "contributions":         # 3.2.1 layout
+            jcf = os.path.dirname(jcf)
         trial = os.path.basename(os.path.dirname(jcf))
         ses = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(jcf))))
         f = os.path.join(ses, "2_experimental", trial, "invivo_jcf.mot")

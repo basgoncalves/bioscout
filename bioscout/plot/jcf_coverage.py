@@ -955,8 +955,11 @@ def load_contributions(jra, label):
     ``run_jra_contributions``; the legacy ``contributions_<label>/contributions.csv``
     is still read), or None when the trial has none."""
     from bioscout.core.jcf_contributions import read_contributions
-    for path in (Path(jra).parent / f"contributions_{label.lower()}.sto",
-                 Path(jra).parent / f"contributions_{label.lower()}" / "contributions.csv"):
+    from bioscout.simulate import jra_files as _jrf
+    d = Path(jra).parent
+    for path in (Path(_jrf.pick(d / _jrf.contributions(label, "sto"))),
+                 d / "contributions" / f"contributions_{label.lower()}" / "contributions.csv",
+                 d / f"contributions_{label.lower()}" / "contributions.csv"):
         if path.exists():
             return read_contributions(str(path))[0]
     return None
@@ -1746,7 +1749,7 @@ def main(argv=None) -> int:
                     action="store_true",
                     help="decompose each contact-force arrow into a head-to-tail "
                          "chain of muscle-group contributions (needs "
-                         "joint_contact_forces/contributions_<source>/"
+                         "joint_contact_forces/contributions/"
                          "contributions_<t>.sto from the JCF contributions run; "
                          "falls back to the plain arrow without it)")
     ap.add_argument("--polygon-top", type=int, default=6, metavar="N",

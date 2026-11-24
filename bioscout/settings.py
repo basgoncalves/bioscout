@@ -305,7 +305,8 @@ class BatchSettings:
         "R Semitendinosus":   ["semiten_r"],
         "R Rectus Femoris":   ["recfem_r"],
         "R Vasti":            ["vasint_r", "vaslat_r", "vasmed_r"],
-        "R Triceps Surae":    ["soleus_r", "gaslat_r", "gasmed_r"],
+        "R Gastrocnemius":    ["gaslat_r", "gasmed_r"],
+        "R Soleus":           ["soleus_r"],
         "L Gluteus maximus":  ["glmax1_l", "glmax2_l", "glmax3_l"],
         "L Gluteus medius":   ["glmed1_l", "glmed2_l", "glmed3_l"],
         "L Gluteus minimus":  ["glmin1_l", "glmin2_l", "glmin3_l"],
@@ -315,7 +316,8 @@ class BatchSettings:
         "L Semitendinosus":   ["semiten_l"],
         "L Rectus Femoris":   ["recfem_l"],
         "L Vasti":            ["vasint_l", "vaslat_l", "vasmed_l"],
-        "L Triceps Surae":    ["soleus_l", "gaslat_l", "gasmed_l"],
+        "L Gastrocnemius":    ["gaslat_l", "gasmed_l"],
+        "L Soleus":           ["soleus_l"],
     }
 
     normalise_inputs = 100

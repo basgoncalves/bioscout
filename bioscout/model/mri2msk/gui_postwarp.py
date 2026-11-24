@@ -329,7 +329,10 @@ class PostWarpTab:
 
     def _show_jcf(self):
         d = self._sel_dir()
-        png = d / "joint_contact_forces" / "contributions_so.png" if d else None
+        png = None
+        if d:
+            from bioscout.simulate import jra_files as _jrf
+            png = Path(_jrf.pick(str(d / "joint_contact_forces" / _jrf.contributions("so", "png"))))
         if png and png.is_file():
             _open_path(png)
         else:

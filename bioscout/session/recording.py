@@ -646,6 +646,9 @@ class Session(SessionKeys):
 
         def _load(model, trial, rel):
             p = os.path.join(_layout.iteration_path(self.path, model), trial, rel)
+            if rel.replace("\\", "/").startswith("joint_contact_forces/"):      # older jra names too
+                from bioscout.simulate.jra_files import pick as _jpick
+                p = _jpick(p)
             try:
                 return _u.load_any_data_file(p) if os.path.exists(p) else None
             except Exception:
@@ -725,8 +728,8 @@ class Session(SessionKeys):
                 fig, ax = plt.subplots(1, len(joints), figsize=(4.6 * len(joints), 3.4), squeeze=False)
                 for k, joint in enumerate(joints):
                     a = ax[0][k]
-                    for algo, rel, ls in (("SO", "joint_contact_forces/output_so.sto", "-"),
-                                          ("CEINMS", "joint_contact_forces/output_ceinms.sto", "--")):
+                    for algo, rel, ls in (("SO", "joint_contact_forces/jra_so.sto", "-"),
+                                          ("CEINMS", "joint_contact_forces/jra_ceinms.sto", "--")):
                         def g(model, tn, _rel=rel, _j=joint):
                             return resultant(_load(model, tn, _rel), _j)
                         for m in iters:
@@ -782,8 +785,13 @@ class Session(SessionKeys):
                 return keep
 
             def _forces(model, tn):
-                for rel in ("static_optimisation/StaticOptimization_force.sto",
+                for rel in ("muscle_forces/so/StaticOptimization_force.sto",
+                            "static_optimisation/StaticOptimization_force.sto",
                             "static_optimisation/SO_StaticOptimization_force.sto",
+                            "muscle_forces/ceinms/Execution_a%s_b%s_g%s/MuscleForces.sto" % (
+                                _ce_of(model).get("alpha", 10),
+                                _ce_of(model).get("beta", 1),
+                                _ce_of(model).get("gamma", 1000)),
                             "ceinms/Execution_a%s_b%s_g%s/MuscleForces.sto" % (
                                 _ce_of(model).get("alpha", 10),
                                 _ce_of(model).get("beta", 1),
@@ -907,8 +915,13 @@ class Session(SessionKeys):
                 return None
 
             def _forces_df(model, tn):
-                for rel in ("static_optimisation/StaticOptimization_force.sto",
+                for rel in ("muscle_forces/so/StaticOptimization_force.sto",
+                            "static_optimisation/StaticOptimization_force.sto",
                             "static_optimisation/SO_StaticOptimization_force.sto",
+                            "muscle_forces/ceinms/Execution_a%s_b%s_g%s/MuscleForces.sto" % (
+                                _ce_of(model).get("alpha", 10),
+                                _ce_of(model).get("beta", 1),
+                                _ce_of(model).get("gamma", 1000)),
                             "ceinms/Execution_a%s_b%s_g%s/MuscleForces.sto" % (
                                 _ce_of(model).get("alpha", 10),
                                 _ce_of(model).get("beta", 1),

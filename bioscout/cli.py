@@ -54,7 +54,7 @@ __all__ = ["VERBS", "build_parser", "route", "main", "legacy_hint"]
 
 #: Root verbs. ``__main__`` checks this before it builds the legacy parser.
 VERBS = ("help", "init", "web", "settings", "model", "simulate", "session", "project",
-         "plot", "utils")
+         "plot", "utils", "open", "update")
 
 #: Subcommand -> the verb it lives under. These are the words people reach for
 #: at the top level because that is where the old flags were (`bioscout --env`),
@@ -99,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
     # -- help ---------------------------------------------------------------- #
     h = sub.add_parser("help", help="show help for a verb")
     h.add_argument("topic", nargs="?", metavar="VERB")
+
+    # -- update -------------------------------------------------------------- #
+    sub.add_parser("update", add_help=False,
+                   help="move/rename trial files to the current bioscout layout "
+                        "(bioscout update [ROOT ...] [--dry-run] [-v])")
 
     # -- init ---------------------------------------------------------------- #
     i = sub.add_parser(
@@ -264,14 +269,20 @@ def build_parser() -> argparse.ArgumentParser:
     _simulate_action("rra", "residual reduction algorithm (RRATool) -> <trial>/residual_reduction/ "
                             "(diagnostic: adjusted kinematics, residuals, COM-adjusted model)")
     _simulate_action("cmc", "computed muscle control (CMCTool) -> JRA on the CMC forces "
-                            "-> <trial>/joint_contact_forces/output_cmc.sto (+ SO comparison, "
+                            "-> <trial>/joint_contact_forces/jra_cmc.sto (+ SO comparison, "
                             "contributions), like SO; no open-loop replay").add_argument(
         "--duration", type=float, metavar="S",
         help="simulate only the first S seconds of the trial window (quick test, e.g. 0.1)")
     _simulate_action("forward", "forward simulation: CMC tracking -> open-loop ForwardTool "
                                 "replay + JRA on CMC forces -> <trial>/forward_simulation/ "
                                 "(uses the RRA result when present)")
-    _simulate_action("mew", "mew (Python muscle solver) -> joint reaction, into <trial>/mew/")
+    _simulate_action("mew", "mew (Python muscle solver) -> joint reaction, into <trial>/muscle_forces/mew/")
+    _simulate_action("febio", "FEBio knee contact (TKA insert pressure / stress / strain) at "
+                              "stance instants -> <trial>/febio/ (session.yaml febio: block)").add_argument(
+        "--instants", metavar="A,B",
+        help="only these instants (heel_strike,peak1,midstance,peak2,toe_off); default all")
+    sms.choices["febio"].add_argument("--bones", action="store_true",
+        help="elastic femur/tibia segments + CoCr/Ti/UHMWPE implant (bone loading) -> <trial>/febio_bone/")
     _simulate_action("figures", "per-trial QC figures: grf_events.png, emg_processing.png")
     _simulate_action("ceinms", "calibrate + execute CEINMS -> joint reaction").add_argument(
         "--calibrate", action="store_true",
@@ -279,6 +290,8 @@ def build_parser() -> argparse.ArgumentParser:
              "has no ceinms_calibration/subjectCalibrated.xml yet")
     # `simulate mrs` forwards to bioscout.simulate.mrs.cli's own parser (see
     # route()); registered here only so it shows in `bioscout simulate -h`.
+    sms.add_parser("moco", help="OpenSim Moco muscle redundancy (effort + EMG + JCF terms): "
+                                "`simulate moco check`, `simulate moco run TRIAL`")
     sms.add_parser("mrs", help="Muscle Redundancy Solver (KU Leuven, via MATLAB): "
                                "`simulate mrs check`, `simulate mrs run TRIAL`")
 
@@ -495,6 +508,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="joint angles + IK marker errors across a session's "
                              "iterations -> 4_outputs/kinematics")
     pk.add_argument("kinematics_args", nargs=_ap.REMAINDER)
+
+    pms = pls.add_parser("model_summary", add_help=False,
+                         help="manuscript-style figures comparing iterations "
+                              "-> 4_outputs/<it1>_vs_<it2>")
+    pms.add_argument("model_summary_args", nargs=_ap.REMAINDER)
 
     pf = pls.add_parser("figures", help="draw catalogue figures by key (the default)")
     pf.add_argument("keys", nargs="*", metavar="KEY",
@@ -964,6 +982,11 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
             s.iteration(it).run_emg_normalise(replace=bool(ns.replace))
             print(f"[simulate emg] {s.name}: normalised across all trials")
             return 0
+        if a == "febio":
+            from bioscout.simulate.febio.stage import run as _febio
+            return _febio(s, iterations=iterations, trials=trials, replace=bool(ns.replace),
+                          instants=[x.strip() for x in ns.instants.split(",")] if ns.instants else None,
+                          bones=bool(getattr(ns, "bones", False)))
         if a == "figures":
             made, failed = 0, []
             for it in (iterations or s.iterations)[:1]:      # inputs are per trial, not per model
@@ -1019,9 +1042,118 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
     return None
 
 
+def _open_file(paths) -> int:
+    import glob, re, subprocess
+    if not paths:
+        print("usage: bioscout open PATH [PATH ...]", file=sys.stderr)
+        return 1
+    rc = 0
+    for p in paths:
+        m = re.match(r"^/([a-zA-Z])/(.*)", p)                 # Git-Bash /c/... spelling
+        if m and os.name == "nt":
+            p = f"{m.group(1).upper()}:/{m.group(2)}"
+        p = os.path.abspath(p)
+        if not os.path.exists(p):
+            print(f"[open] not found: {p}", file=sys.stderr)
+            rc = 1
+            continue
+        exe = None
+        if p.lower().endswith((".xplt", ".feb", ".fs2", ".fsm")):
+            hits = sorted(glob.glob(r"C:/Program Files/FEBio*/bin/FEBioStudio*.exe")) + \
+                sorted(glob.glob("/Applications/FEBioStudio*.app/Contents/MacOS/FEBioStudio*"))
+            exe = hits[-1] if hits else None
+        print(f"[open] {p}" + (f"  ({os.path.basename(exe)})" if exe else ""))
+        if exe:
+            subprocess.Popen([exe, p])
+        elif os.name == "nt":
+            os.startfile(p)                                      # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", p])
+    return rc
+
+
 # --------------------------------------------------------------------------- #
 # entry
 # --------------------------------------------------------------------------- #
+_SIM_STAGES = ("scale", "emg", "exbiomec", "ma", "so", "rra", "cmc", "forward", "mew",
+               "febio", "figures", "ceinms", "moco")
+#: options that take a value, and the stages that accept each stage-specific one
+_SIM_VALUE_OPTS = {"--iteration", "--trial", "--duration", "--instants", "--side", "--mesh"}
+_SIM_ONLY = {"--calibrate": ("ceinms",), "--duration": ("cmc",), "--instants": ("febio",),
+             "--bones": ("febio",), "--side": ("moco",), "--mesh": ("moco",)}
+
+
+def _simulate_chain(session, rest):
+    """`bioscout simulate SESSION [options] exbiomec ma so ...`: one stage after the
+    other, each with the options it accepts; stops at the first stage that fails.
+    `moco` runs `simulate moco run` on every selected trial (side: --side, else the
+    session's implanted/measured side, else r)."""
+    import os
+    # absolute: a stage chdirs into the project/trial folders, so a relative path
+    # would no longer point at the session for the next stage
+    session = os.path.abspath(session)
+    stages, opts, i = [], [], 0
+    while i < len(rest):
+        a = rest[i]
+        if a in _SIM_STAGES:
+            stages.append(a)
+        elif a.startswith("-"):
+            key = a.split("=", 1)[0]
+            if key in _SIM_VALUE_OPTS and "=" not in a and i + 1 < len(rest):
+                opts.append((key, rest[i + 1]))
+                i += 1
+            else:
+                opts.append((key, a.split("=", 1)[1] if "=" in a else None))
+        else:
+            print(f"[simulate] unknown stage {a!r} (stages: {', '.join(_SIM_STAGES)})")
+            return 2
+        i += 1
+
+    def opts_for(st):
+        out = []
+        for k, v in opts:
+            if st not in _SIM_ONLY.get(k, (st,)):
+                continue
+            out += [k] + ([v] if v is not None else [])
+        return out
+
+    for n, st in enumerate(stages, 1):
+        print(f"\n[simulate] ===== stage {n}/{len(stages)}: {st} =====", flush=True)
+        if st == "moco":
+            code = _simulate_moco_trials(session, dict(opts))
+        else:
+            kind, code = route(["simulate", st, session] + opts_for(st))
+            code = code if kind == "exit" else 0
+        if code:
+            print(f"[simulate] stage {st!r} failed (exit {code}) -- stopping; "
+                  f"not run: {', '.join(stages[n:]) or '-'}")
+            return code
+    print(f"[simulate] all {len(stages)} stage(s) done: {' -> '.join(stages)}")
+    return 0
+
+
+def _simulate_moco_trials(session, o):
+    import os
+    from bioscout.simulate.moco.cli import main as _moco
+    from bioscout.session.recording import Session
+    s = Session(session)
+    its = (o.get("--iteration") or "").split(",") if o.get("--iteration") else list(s.iterations)
+    cfg = getattr(s, "_cfg", None) or {}
+    tr_cfg = cfg.get("trials") or {}
+    trials = (o.get("--trial") or "").split(",") if o.get("--trial") else \
+        [t for t, m in tr_cfg.items() if str((m or {}).get("type", "")).lower() != "static"]
+    side = o.get("--side") or str(cfg.get("implanted_side") or cfg.get("measured_side") or "r")[:1].lower()
+    code = 0
+    for it in its:
+        for t in trials:
+            tp = os.path.join(session, "3_iterations", it.strip(), t.strip())
+            args = ["run", tp, "--side", side] + (["--mesh", o["--mesh"]] if o.get("--mesh") else []) \
+                + (["--replace"] if "--replace" in o else [])
+            print(f"[simulate] moco {it}/{t} (side {side})", flush=True)
+            code = (_moco(args) or 0) or code
+    return code
+
+
 def route(argv: Sequence[str]) -> Tuple[str, object]:
     """Decide what a new-style argv means.
 
@@ -1031,6 +1163,33 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
     """
     parser = build_parser()
     argv = list(argv)
+
+    # `open PATH` / `-open PATH`: open a result file in its viewer (.xplt/.feb -> FEBio Studio,
+    # anything else -> the OS default app).
+    if argv[:1] in (["open"], ["-open"], ["--open"]):
+        return ("exit", _open_file(argv[1:]))
+
+    # `model febio-geometry` forwards to bioscout.simulate.febio.geometry's own parser.
+    if argv[:2] == ["model", "febio-geometry"]:
+        from bioscout.simulate.febio.geometry import main as _fg
+        sys.argv = ["bioscout model febio-geometry", *argv[2:]]
+        return ("exit", _fg() or 0)
+
+    # `update` owns its own parser (bioscout.session.update).
+    if argv[:1] == ["update"]:
+        from bioscout.session.update import main as _upd
+        return ("exit", _upd(argv[1:]) or 0)
+
+    # `simulate moco` owns its own parser (same forwarding trick as `plot jcf`).
+    if argv[:2] == ["simulate", "moco"]:
+        from bioscout.simulate.moco.cli import main as _moco
+        return ("exit", _moco(argv[2:]) or 0)
+
+    # `simulate SESSION [options] STAGE [STAGE ...]`: several stages in one command,
+    # run in the order given (each exactly as `simulate STAGE SESSION [options]`).
+    if (argv[:1] == ["simulate"] and len(argv) > 2 and not argv[1].startswith("-")
+            and argv[1] not in _SIM_STAGES and any(a in _SIM_STAGES for a in argv[2:])):
+        return ("exit", _simulate_chain(argv[1], argv[2:]))
 
     # `simulate mrs` owns its own parser (same forwarding trick as `plot jcf`).
     if argv[:2] == ["simulate", "mrs"]:
@@ -1075,6 +1234,12 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
         from bioscout.plot.kinematics import main as _kin
         return ("exit", _kin(argv[2:]) or 0)
 
+    # `plot model_summary SESSION IT1 IT2`: the actuators_so --model_summary figure
+    # set for any iterations of one session, into <session>/4_outputs/<it1>_vs_<it2>.
+    if argv[:2] == ["plot", "model_summary"]:
+        from bioscout.plot.model_summary import main as _ms
+        return ("exit", _ms(argv[2:]) or 0)
+
     # `bioscout plot p01 s_all` == `bioscout plot figures p01 s_all`. argparse
     # cannot have both a free positional list and subcommands on one parser, so
     # the default action is inserted here rather than fought for in the grammar.
@@ -1086,7 +1251,7 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
             pass
         elif not rest or rest[0] not in ("figures", "summary", "collings", "jcf",
                                          "jcf_coverage", "jcf-coverage",
-                                         "kinematics"):
+                                         "kinematics", "model_summary"):
             argv = ["plot", "figures"] + rest
 
     # `bioscout help [VERB]` == `bioscout [VERB] --help`

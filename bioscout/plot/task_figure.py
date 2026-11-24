@@ -168,8 +168,10 @@ class TaskStrip:
 
     def __init__(self, trial, t_range=None, poses=True, n_min_poses=3, log=print):
         self.trial = Path(trial).resolve()
+        if self.trial.parent.name == "muscle_forces":
+            self.trial = self.trial.parent.parent
         if self.trial.name in ("static_optimisation", "external_biomechanics",
-                               "joint_contact_forces", "muscle_analysis"):
+                               "joint_contact_forces", "muscle_analysis", "muscle_forces"):
             self.trial = self.trial.parent
         self.log = log
         self.t_range = tuple(t_range) if t_range else _trial_window(self.trial)

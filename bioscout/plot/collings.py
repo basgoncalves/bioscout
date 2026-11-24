@@ -186,12 +186,13 @@ def find_trials(session, iteration):
     return sorted(d for d in os.listdir(p)
                   if os.path.isdir(os.path.join(p, d))
                   and not d.startswith(("_", "."))
-                  and d not in ("ceinms_calibration", "static_optimisation"))
+                  and d not in ("ceinms_calibration", "static_optimisation", "muscle_forces"))
 
 
 def ceinms_forces(session, iteration, trial):
     """The CEINMS execution force file, newest Execution_* wins."""
-    base = os.path.join(iterations_root(session), iteration, trial, "ceinms")
+    from bioscout.simulate.mf_files import pick as _mfp
+    base = _mfp(os.path.join(iterations_root(session), iteration, trial, "muscle_forces", "ceinms"))
     hits = [f for f in glob.glob(os.path.join(base, "Execution_*",
                                               "MuscleForces.sto"))
             if os.path.exists(f)]
@@ -199,8 +200,8 @@ def ceinms_forces(session, iteration, trial):
 
 
 def so_forces(session, iteration, trial):
-    hits = glob.glob(os.path.join(iterations_root(session), iteration, trial,
-                                  "static_optimisation", "*force.sto"))
+    from bioscout.simulate.mf_files import find as _mff
+    hits = _mff(os.path.join(iterations_root(session), iteration, trial), "so", "*force.sto")
     return max(hits, key=os.path.getmtime) if hits else None
 
 

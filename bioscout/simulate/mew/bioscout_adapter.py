@@ -17,13 +17,13 @@ import os
 from typing import Dict, Optional
 
 # bioscout.core.analysis.LAYOUT_DIRS, duplicated so this module is importable
-# with no bioscout. Verified against bioscout/core/analysis.py (2026-09-10).
+# with no bioscout. Verified against bioscout/core/analysis.py (2026-09-10; muscle_forces/ 2026-11-23).
 LAYOUT_DIRS = {
     "inputs": "inputs",
     "extbio": "external_biomechanics",
     "muscle_analysis": "muscle_analysis",
-    "static_optimisation": "static_optimisation",
-    "ceinms": "ceinms",
+    "static_optimisation": os.path.join("muscle_forces", "so"),     # layout 3.3.0
+    "ceinms": os.path.join("muscle_forces", "ceinms"),
     "joint_contact_forces": "joint_contact_forces",
 }
 
@@ -37,7 +37,7 @@ MA_DIR = LAYOUT_DIRS["muscle_analysis"]
 CEINMS_FORCES = os.path.join(LAYOUT_DIRS["ceinms"], "Optimised", "MuscleForces.sto")
 
 
-OUTPUT_DIR = "mew"
+OUTPUT_DIR = os.path.join("muscle_forces", "mew")
 SO_FORCES = os.path.join(LAYOUT_DIRS["static_optimisation"],
                          "StaticOptimization_force.sto")   # readers: so_files.pick
 CEINMS_FORCES_REL = os.path.join(LAYOUT_DIRS["ceinms"], "Optimised", "MuscleForces.sto")

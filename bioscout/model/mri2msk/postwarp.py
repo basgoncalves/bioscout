@@ -8,8 +8,8 @@
         3_iterations/mri_lernagopal/
             <subject>_mri_scaled.osim    our scaled model               (step 1)
             <trial>/external_biomechanics/joint_angles.mot, inverse_dynamics.sto
-                    static_optimisation/*StaticOptimization_force.sto
-                    joint_contact_forces/output_so.sto, contributions_so.sto/.png
+                    muscle_forces/so/*StaticOptimization_force.sto
+                    joint_contact_forces/jra_so.sto, contributions/so.sto/.png
 
 Steps 0 and 2-6 are BioScout's own (``Session.export`` and the per-trial
 ``run_ik / run_id / run_so / run_jra / run_jra_contributions``), so results are
@@ -28,6 +28,8 @@ import os
 import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from bioscout.simulate.jra_files import pick as _jrf_pick, contributions as _jrf_contrib
+from bioscout.simulate.mf_files import pick as _mf_pick
 
 PKG = Path(__file__).resolve().parent
 SCALE_TEMPLATE = PKG / "templates" / "scale_setup_unwarped_segments.xml"
@@ -394,13 +396,14 @@ class PostWarpSession:
 
     def trial_status(self, trial: str) -> dict[str, bool]:
         d = self.trial_dir(trial)
-        eb, so, jcf = d / "external_biomechanics", d / "static_optimisation", d / "joint_contact_forces"
+        eb, jcf = d / "external_biomechanics", d / "joint_contact_forces"
+        so = Path(_mf_pick(str(d / "muscle_forces" / "so")))
         return {"export": self.exported(trial),
                 "ik": (eb / "joint_angles.mot").is_file(),
                 "id": (eb / "inverse_dynamics.sto").is_file(),
                 "so": so.is_dir() and any(so.glob("*StaticOptimization_force.sto")),
-                "jra": (jcf / "output_so.sto").is_file(),
-                "jcf": (jcf / "contributions_so.sto").is_file() or (jcf / "contributions_so.png").is_file()}
+                "jra": os.path.isfile(_jrf_pick(str(jcf / "jra_so.sto"))),
+                "jcf": any(os.path.isfile(_jrf_pick(str(jcf / _jrf_contrib("so", e)))) for e in ("sto", "png"))}
 
 
 def bioscout_available() -> bool:

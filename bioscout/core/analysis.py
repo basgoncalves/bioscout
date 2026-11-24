@@ -27,6 +27,7 @@ Paths resolve against ``bioscout.utils`` (MODELS_DIR / SIMULATIONS_DIR /
 SETUP_DIR), which ``bioscout.Project`` points at the
 project folder.
 """
+from bioscout.simulate import jra_files as _jrf_names
 import os
 from bioscout.utils.shared import quiet_run as _quiet_run
 import sys
@@ -89,8 +90,8 @@ LAYOUT_DIRS = {
     "inputs": "inputs",
     "extbio": "external_biomechanics",   # IK + ID
     "muscle_analysis": "muscle_analysis",
-    "static_optimisation": "static_optimisation",
-    "ceinms": "ceinms",
+    "static_optimisation": os.path.join("muscle_forces", "so"),    # 3.3.0 (bioscout.simulate.mf_files)
+    "ceinms": os.path.join("muscle_forces", "ceinms"),
     "joint_contact_forces": "joint_contact_forces",  # JRA
     "mrs": "mrs",                        # Muscle Redundancy Solver (KU Leuven)
     "rra": "residual_reduction",         # RRA (RRATool)
@@ -130,7 +131,7 @@ def _default_layout_paths():
         "so_activations": j(S, _sof.ACTIVATION),
         # JRA / joint contact forces
         "setup_jra": j(JCF, "setup_JRA_SO.xml"),
-        "jra": j(JCF, "output_so.sto"),
+        "jra": j(JCF, _jrf_names.output("so")),
         # CEINMS (trial level)
         "emg_filtered_normalised": j(I, "emg_filtered_normalised.mot"),
         "ceinms_input_data": j(C, "inputData.xml"), "ceinms_exe_cfg": j(C, "ceinms_cfg.xml"),
@@ -139,7 +140,7 @@ def _default_layout_paths():
         "ceinms_optimise_cfg": j(C, "ceinms_cfg_optimise.xml"),
         "ceinms_exe_dir": j(C, "Execution"), "ceinms_optimisation_dir": j(C, "Optimised"),
         "setup_jra_ceinms": j(JCF, "setup_JRA_CEINMS.xml"),
-        "jra_ceinms": j(JCF, "output_ceinms.sto"),
+        "jra_ceinms": j(JCF, _jrf_names.output("ceinms")),
         # CEINMS calibration (session level)
         "ceinms_uncalibrated_model": j(C_CAL, "subjectUncalibrated.xml"),
         "ceinms_calibrated_model": j(C_CAL, "subjectCalibrated.xml"),
@@ -1278,7 +1279,7 @@ class Project:
         folder name (a name or a list; None = all)::
 
             for s in proj.sessions(subjects="H1_orthoload"):
-                s.iteration("gpk").run(do_so=True)
+                s.iteration("gpk_v4_016").run(do_so=True)
 
         Opened without a second bootstrap -- this Project already did it.
         """
@@ -2205,6 +2206,20 @@ class Analyse:
         for f in self._LAYOUT_FIELDS:
             if f in layout:
                 setattr(self, f, layout[f])
+        # Layout 3.3.0: static_optimisation/, ceinms/, moco/, mew/,
+        # forward_simulation/cmc/ and muscle_analysis/_MuscleMoments_*_<m>.sto move
+        # into muscle_forces/<method>/ the first time the trial is opened.
+        try:
+            from bioscout.simulate import mf_files as _mf
+            _mf.migrate_trial(self.path)
+            # trial_settings.xml may still hold a pre-3.3.0 CEINMS forces path
+            _cf = getattr(self, "jra_forces_ceinms", None)
+            if _cf and not os.path.isabs(_cf):
+                _n = os.path.normpath(_cf).split(os.sep)
+                if _n and _n[0] == "ceinms":
+                    self.jra_forces_ceinms = os.path.join(_mf.method_dir("ceinms"), *_n[1:])
+        except Exception as e:
+            self._log(f"[Warning] muscle_forces layout update failed: {e}")
         # SO outputs lost their SO_ prefix (2026-10-01): rename a pre-change
         # static_optimisation/ folder in place the first time the trial is opened
         try:
@@ -4637,9 +4652,10 @@ class Analyse:
     def forward_paths(self):
         """Absolute paths of everything the forward-simulation stage reads/writes."""
         r = os.path.join(self.path, LAYOUT_DIRS["forward"])
-        c = os.path.join(r, "cmc"); f = os.path.join(r, "forward")
+        # 3.3.0: CMC is a muscle solver -> muscle_forces/cmc; the replay stays here
+        c = os.path.join(self.path, "muscle_forces", "cmc"); f = os.path.join(r, "forward")
         # 2026-11-04: the CMC JRA lives next to SO's, in the trial's
-        # joint_contact_forces/ (output_cmc.sto), so contributions/coverage/plots
+        # joint_contact_forces/ (jra_cmc.sto), so contributions/coverage/plots
         # treat CMC exactly like SO and CEINMS.
         jc = os.path.join(self.path, "joint_contact_forces")
         return dict(
@@ -4655,10 +4671,10 @@ class Analyse:
             cmc_kinematics_rs=os.path.join(c, "CMC_Kinematics_q_resampled.sto"),
             forward_states=os.path.join(f, "forward_states.sto"),
             setup_jra=os.path.join(jc, "setup_JRA_CMC.xml"),
-            jra=os.path.join(jc, "output_cmc.sto"),
-            fig_jcf_cmc=os.path.join(jc, "jrf_so_vs_cmc.png"),
+            jra=os.path.join(jc, _jrf_names.output("cmc")),
+            fig_jcf_cmc=os.path.join(jc, _jrf_names.figure("SO", "CMC")),
             # `simulate cmc` (no replay): CMC QC lives in cmc/ as cmc_*; the SO vs
-            # CMC contact forces only in joint_contact_forces/jrf_so_vs_cmc.png
+            # CMC contact forces only in joint_contact_forces/jra_so_vs_cmc.png
             tracking_csv=os.path.join(*((c, "cmc_tracking.csv") if getattr(self, "_cmc_only", False)
                                         else (r, "forward_tracking.csv"))),
             fig_kinematics=os.path.join(*((c, "cmc_kinematics.png") if getattr(self, "_cmc_only", False)
@@ -5069,7 +5085,7 @@ class Analyse:
         # after SO's JRA — independent of whether CEINMS runs.
         try:
             self.plot_jra_comparison(
-                so_only=True, save_name="jrf_so.png",
+                so_only=True, save_name=_jrf_names.figure("SO"),
                 title="Joint Reaction (Contact) Forces: Static Optimisation")
         except Exception as e:
             self._log(f'[Warning] SO JRA figure failed: {e}')
@@ -5360,8 +5376,8 @@ class Analyse:
         forces_type: 'so' | 'ceinms' | 'cmc' | 'both' (= so + ceinms).
         groups: {source name: [muscle columns]} to decompose by; default
         settings.BatchSettings.MUSCLE_GROUPS (+ jcf_contributions.EXTRA_GROUPS).
-        Writes joint_contact_forces/contributions_<type>.sto (closure check
-        and body weight in its header) and contributions_<type>.png (stacked
+        Writes joint_contact_forces/contributions/<type>.sto (closure check
+        and body weight in its header) and contributions/<type>.png (stacked
         |JCF| figure) -- no folder. keep_sto is ignored. Returns {type: DataFrame}.
         """
         os.environ["BIOSCOUT_JRA_ENGINE"] = "pyosim" if self._is_pyosim() else "opensim"
@@ -5415,8 +5431,12 @@ class Analyse:
             # depth (so _so_force_set still finds ../../static_optimisation)
             # that is removed afterwards.
             jcf_dir = os.path.dirname(os.path.abspath(self.jra))
-            sto_out = os.path.join(jcf_dir, f"contributions_{t}.sto")
-            png_out = os.path.join(jcf_dir, f"contributions_{t}.png")
+            sto_out = _jrf_names.ensure_parent(os.path.join(jcf_dir, _jrf_names.contributions(t, "sto")))
+            png_out = os.path.join(jcf_dir, _jrf_names.contributions(t, "png"))
+            if not os.path.exists(sto_out):                  # pre-3.2.1 flat copy
+                sto_out_old = _jrf_names.pick(sto_out)
+                if sto_out_old != sto_out and not self.replace:
+                    sto_out = sto_out_old
             bw = (float(self.body_mass) * 9.81) if getattr(self, "body_mass", None) else None
             if os.path.exists(sto_out) and not self.replace:
                 self._log(f'[contrib] SKIPPED - {sto_out} already exists '
@@ -5479,13 +5499,14 @@ class Analyse:
         return out
 
     def plot_jra_comparison(self, so_only=False,
-                            save_name="jrf_so_vs_ceinms.png",
+                            save_name=_jrf_names.figure("SO", "CEINMS"),
                             title="Joint Reaction (Contact) Forces: SO vs CEINMS",
-                            compare=None, labels=("SO", "CEINMS"), save_path=None):
+                            compare=None, labels=("SO", "CEINMS"), save_path=None,
+                            primary=None, sides=None):
         """SO vs CEINMS joint reaction (contact) forces for the joints in
         settings.BatchSettings.JRA_COLUMNS, in the vertical task layout (poses +
         vGRF on top), one row per joint with its |resultant| per leg. Saved into
-        joint_contact_forces/ as ``jrf_so.png`` / ``jrf_so_vs_ceinms.png``.
+        joint_contact_forces/ as ``jra_so.png`` / ``jra_so_vs_ceinms.png``.
 
         so_only=True ignores any CEINMS output and produces an SO-only figure
         (used right after run_jra so a JCF plot exists even when CEINMS has not
@@ -5493,9 +5514,12 @@ class Analyse:
 
         ``compare`` is a path to any second JRA .sto to draw dashed against the
         SO one instead of CEINMS (e.g. the JRA after RRA); ``labels`` names the
-        two; ``save_path`` overrides the output file."""
+        two; ``save_path`` overrides the output file. ``primary`` replaces the
+        solid (SO) .sto (e.g. jra_moco.sto); ``sides`` ('both' / 'r' / 'l')
+        overrides the trial's leg setting."""
         os.makedirs(self.path, exist_ok=True); os.chdir(self.path)
-        so = _u.load_any_data_file(self.jra) if os.path.exists(self.jra) else None
+        _p = primary or self.jra
+        so = _u.load_any_data_file(_p) if os.path.exists(_p) else None
         if compare:
             ce = _u.load_any_data_file(compare) if os.path.exists(compare) else None
         else:
@@ -5511,7 +5535,7 @@ class Analyse:
         # New layout: .../<session>/<iteration>/<trial>; the model/iteration that
         # decides the knee-joint naming is the PARENT of the trial folder ([-2]).
         _subject = os.path.normpath(self.path).split(os.sep)[-2]
-        _side = str(getattr(self, "side", "r")).lower()   # per-trial leg (from session.yaml)
+        _side = str(sides or getattr(self, "side", "r")).lower()   # per-trial leg (from session.yaml)
         # Legs to draw: 'both' -> R (solid) + L (dashed); else the single leg solid.
         if _side.startswith("b"):
             _sides = [("r", "-", "R"), ("l", "--", "L")]
@@ -5788,9 +5812,18 @@ class Analyse:
         if save_path is None:
             _dir = os.path.join(self.path, os.path.dirname(self.jra) or "")
             save_path = os.path.join(_dir, save_name)
+        os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
         TaskStrip(self.path, t_range=_win, log=self._log).figure(
             rows, save_path, legend=h, row_height=1.5)
-        print(f"[JRA] figure -> {os.path.basename(save_path)}", flush=True)
+        _stem = os.path.splitext(os.path.basename(save_path))[0]
+        _lab = " vs ".join(x.upper() if x in ("so", "ceinms", "cmc", "mew") else x.capitalize()
+                           for x in (_stem[4:] if _stem.startswith("jra_") else _stem).split("_vs_"))
+        print(f"[JRA - {_lab}] done -> figure -> {os.path.basename(save_path)}", flush=True)
+        try:                     # every solver's JCF on one figure (joint_contact_forces/jra_compare.png)
+            from bioscout.plot.jra_compare import jra_compare as _jcmp
+            _jcmp(self.path, log=print)
+        except Exception as e:                                   # noqa: BLE001
+            self._log(f'[Warning] jra_compare.png failed: {e}')
         return save_path, None
 
     def run_emg_filter(self):
@@ -5993,7 +6026,19 @@ class Analyse:
         # them to self.path — reading the bare relative path fails (-> None ->
         # len(None)) whenever cwd isn't the trial root (e.g. right after CEINMS
         # execution, which chdirs into the ceinms/ output dir).
-        _forces_rel = self.so_forces if forces_type == 'so' else self.jra_forces_ceinms
+        if forces_type == 'so':
+            _forces_rel = self.so_forces
+        elif forces_type == 'ceinms':
+            _forces_rel = self.jra_forces_ceinms
+        elif forces_type == 'mew':
+            _forces_rel = os.path.join("muscle_forces", "mew", "MuscleForces.sto")
+        elif forces_type == 'cmc':
+            _fp = self.forward_paths()
+            _forces_rel = _fp["cmc_force_rs"] if os.path.isfile(_fp["cmc_force_rs"]) else _fp["cmc_force"]
+        elif forces_type == 'moco':
+            _forces_rel = os.path.join("muscle_forces", "moco", "moco_force.sto")
+        else:
+            raise ValueError(f"[calculate_muscle_moments] unknown forces_type {forces_type!r}")
         _forces_abs = _forces_rel if os.path.isabs(_forces_rel) else os.path.join(self.path, _forces_rel)
         muscle_forces = _u.load_any_data_file(_forces_abs)
         if muscle_forces is None:
@@ -6034,12 +6079,24 @@ class Analyse:
                 muscle_moments.insert(0, 'time', muscle_forces['time'].values[:n])
 
             # save muscle moments to a new file
-            moments_file_path = os.path.join(self.path, self.ma, f"_MuscleMoments_{dof_name}_{forces_type}.sto")
+            from bioscout.simulate import mf_files as _mf
+            moments_file_path = os.path.join(self.path, _mf.moments(forces_type, dof_name))
+            os.makedirs(os.path.dirname(moments_file_path), exist_ok=True)
             _u.write_sto_file(muscle_moments, moments_file_path)
             _done.append(dof_name)
 
+        if _done and forces_type != 'so':
+            # per-leg figures in muscle_forces/<method>/ + the muscle_forces/ summary
+            # (SO draws its own in so_files.plot_muscle_moments, then summarises)
+            try:
+                from bioscout.plot import muscle_moments_task as _mmt
+                from bioscout.simulate import mf_files as _mf
+                _mmt.muscle_moments(self.path, method=forces_type, log=None)
+                _mf.summarise(self.path, log=None)
+            except Exception as e:                       # noqa: BLE001
+                self._log(f'[Warning] {forces_type} muscle-moment figures failed: {e}')
         if _done:
-            print(f"[{forces_type.upper()}] muscle moments -> muscle_analysis/_MuscleMoments_<dof>_{forces_type}.sto "
+            print(f"[{forces_type.upper()}] muscle moments -> muscle_forces/{forces_type}/_MuscleMoments_<dof>.sto "
                   f"({len(_done)} coordinates)")
         if not _done:
             raise FileNotFoundError(
@@ -8328,7 +8385,7 @@ class Analyse:
         try:
             _inp = os.path.join(self.path, self._layout_paths()['ceinms_input_data'])
         except Exception:
-            _inp = os.path.join(self.path, "ceinms", "inputData.xml")
+            _inp = os.path.join(self.path, self.ceinms_input_data)
         if not os.path.exists(_inp) or self.replace:
             self.create_ceinms_input_data()
         else:

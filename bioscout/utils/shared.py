@@ -33,6 +33,25 @@ def updir(path, levels=1):
     return path
 
 
+_CURRENT_TRIAL = None
+
+
+def trial_header(trial_path):
+    """Once per trial and command: a blank line, ``[<trial>]: path -> <trial folder>``
+    and a blank line, so every line after it belongs to that trial (no [trial]
+    prefix needed) and the folder is one click away in the log."""
+    global _CURRENT_TRIAL
+    try:
+        p = os.path.abspath(str(trial_path))
+        name = os.path.basename(os.path.normpath(p))
+        if name == _CURRENT_TRIAL:
+            return
+        _CURRENT_TRIAL = name
+        print(f"\n[{name}]: path -> {p}\n", flush=True)
+    except Exception:
+        pass
+
+
 def print_to_log(message, terminal=None, trial=None):
     """Print a message to the console and append it to the package log file.
 
@@ -48,7 +67,8 @@ def print_to_log(message, terminal=None, trial=None):
     code_dir = getattr(_u, 'CODE_DIR', os.path.dirname(os.path.abspath(__file__)))
 
     timestamp = time.strftime('%d.%m.%Y_%H:%M:%S', time.localtime()) + f":{int((time.time() % 1) * 1000):03d}"
-    prefix = f'[{trial}] ' if trial else ''
+    # no [trial] prefix while that trial's header (trial_header) is the last one shown
+    prefix = f'[{trial}] ' if trial and trial != _CURRENT_TRIAL else ''
 
     with open(os.path.join(code_dir, 'log.txt'), 'a', encoding='utf-8') as log_file:
         log_file.write(f'{timestamp}: {prefix}{message}\n')
@@ -302,8 +322,8 @@ def _log_finish():
         dur = time.time() - (_LOG_START or time.time())
         h, rem = divmod(int(dur), 3600)
         m, s = divmod(rem, 60)
-        f.write(f"\n{'=' * 72}\n"
-                f"=== {_LOG_NAME} — completed {datetime.datetime.now():%Y-%m-%d %H:%M:%S}"
+        f.write(f"\n\n{'=' * 72}\n"
+                f"{_LOG_NAME} — completed {datetime.datetime.now():%Y-%m-%d %H:%M:%S}"
                 f"   (duration {h:d}h {m:02d}m {s:02d}s)\n"
                 f"{'=' * 72}\n")
         f.flush()
@@ -575,7 +595,7 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
     import atexit as _atexit
     _atexit.register(_log_finish)
     if capture or _SAVED_STREAMS is not None:
-        print(f"[bioscout] logging '{name}' -> {path}",
+        print(f"[bioscout] logging '{name}' -> {path}\n{'=' * 72}",
               file=(console_stream() if QUIET_CONSOLE else sys.stdout))
         if QUIET_CONSOLE:
             _argv = list(sys.argv)
@@ -953,11 +973,12 @@ def step_log(path, label=""):
     ``warnings`` (lines with WARNING/Warning) and ``path`` (None when not redirected:
     library use, a nested step, or BIOSCOUT_STEP_LOGS=0)."""
     global _STEP_DEPTH
-    info = {"path": None, "warnings": 0, "skipped": False}
+    info = {"path": None, "warnings": 0, "skipped": False, "kept_since": None}
     if _STEP_DEPTH or not step_logs_on():
         yield info
         return
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    _prev = os.stat(path) if os.path.exists(path) else None     # to undo a "kept" block
     # appended, one block per run: a step that only finds its results already there
     # (e.g. IK reused by SO) must not wipe the details of the run that made them
     fh = open(path, "a", encoding="utf-8", errors="replace")
@@ -969,11 +990,25 @@ def step_log(path, label=""):
     except Exception:
         pass
     fh.flush()
-    # say where the details go BEFORE the step runs, in the run log
+    # say where the details go, in the run log -- but only once the step has run
+    # for 2 s: a step that just finds its results finishes at once and must show
+    # only its "kept" line, not a "running ..." that never ran
+    _timer = None
     try:
+        import threading as _th
         _who, _, _what = label.partition(": ")
         _head = f"  [{_who}] {_what:<27}" if _what else f"  {label:<38}"
-        print(f"{_head} running ...    -> {os.path.abspath(path)}", file=old[0], flush=True)
+        _line = f"{_head} running ...    -> {os.path.abspath(path)}"
+        _out0 = old[0]
+
+        def _say():
+            try:
+                print(_line, file=_out0, flush=True)
+            except Exception:
+                pass
+        _timer = _th.Timer(2.0, _say)
+        _timer.daemon = True
+        _timer.start()
     except Exception:
         pass
     streams = (fh,) if QUIET_CONSOLE else (console_stream(), fh)
@@ -984,6 +1019,8 @@ def step_log(path, label=""):
     try:
         yield info
     finally:
+        if _timer is not None:
+            _timer.cancel()
         _STEP_DEPTH -= 1
         try:
             sys.stdout.flush(); sys.stderr.flush()
@@ -1000,6 +1037,13 @@ def step_log(path, label=""):
             _txt = [l for l in _blk if l.strip()]
             info["skipped"] = (not _txt) or (len(_txt) <= 3 and any(
                 re.search(r"\bkept\b|already exists|\[skip\]|skipped", l, re.IGNORECASE) for l in _txt))
+            if info["skipped"] and _prev is not None:
+                # nothing ran: drop this run's empty block so out.log keeps only the
+                # run that made the results, and report when that was
+                with open(path, "r+", encoding="utf-8", errors="replace") as _f:
+                    _f.truncate(_start)
+                os.utime(path, (_prev.st_atime, _prev.st_mtime))
+                info["kept_since"] = _prev.st_mtime
         except Exception:
             pass
 

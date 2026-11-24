@@ -1,6 +1,7 @@
 """Static-optimisation output names, in ONE place.
 
-The SO folder (``<trial>/static_optimisation/``) already says what its files
+The SO folder (``<trial>/muscle_forces/so/`` since layout 3.3.0, before that
+``<trial>/static_optimisation/``) already says what its files
 are, so they carry no ``SO_`` prefix (changed 2026-10-01):
 
     StaticOptimization_force.sto        was SO_StaticOptimization_force.sto
@@ -48,6 +49,20 @@ OBSOLETE = ("SO_reserves_inspection.png", "SO_reserves_inspection.csv",
 _CURRENT_TO_LEGACY = {v: k for k, v in LEGACY.items()}
 
 
+def _is_so_dir(d):
+    """muscle_forces/so (layout 3.3.0) or a pre-3.3.0 static_optimisation folder."""
+    d = os.path.normpath(d)
+    return (os.path.basename(d) == "static_optimisation"
+            or (os.path.basename(d) == "so" and os.path.basename(os.path.dirname(d)) == "muscle_forces"))
+
+
+def _trial_of(so_dir):
+    """The trial folder of an SO folder (either layout)."""
+    d = os.path.normpath(os.path.abspath(so_dir))
+    up = os.path.dirname(d)
+    return os.path.dirname(up) if os.path.basename(up) == "muscle_forces" else up
+
+
 def pick(path):
     """``path`` if it exists, else its legacy/current twin if THAT exists, else ``path``.
 
@@ -65,7 +80,7 @@ def pick(path):
 
 
 def migrate_dir(so_dir, remove_obsolete=False, dry=False):
-    """Rename legacy outputs in ONE static_optimisation folder to the current names.
+    """Rename legacy outputs in ONE SO folder to the current names.
 
     A legacy file replaces a current one only if it is newer (OpenSim has just
     written it); an older legacy file next to a current one is stale and is
@@ -105,7 +120,7 @@ def migrate(root, remove_obsolete=False, dry=False, log=print):
     """migrate_dir() on every ``static_optimisation`` folder under ``root``."""
     n = 0
     for dirpath, dirnames, _ in os.walk(root):
-        if os.path.basename(dirpath) == "static_optimisation":
+        if _is_so_dir(dirpath):
             n += len(migrate_dir(dirpath, remove_obsolete, dry))
             dirnames[:] = []
     if log:
@@ -187,28 +202,35 @@ def plot_muscle_moments(so_forces, id_file, out_dir=None, t_range=None,
     figs = []
     try:
         from bioscout.plot.muscle_moments_task import muscle_moments
-        trial = os.path.dirname(os.path.dirname(os.path.abspath(so_forces)))
+        trial = _trial_of(os.path.dirname(os.path.abspath(so_forces)))
         figs = muscle_moments(trial, out_dir=out_dir, log=log)
     except Exception as e:                               # noqa: BLE001
         if log:
             log(f"[Warning] muscle_moments figure failed: {type(e).__name__}: {e}")
+    try:                                                 # muscle_forces/ summary (layout 3.3.0)
+        if _is_so_dir(out_dir) and os.path.basename(os.path.normpath(out_dir)) == "so":
+            from bioscout.simulate import mf_files as _mf
+            figs = list(figs) + _mf.summarise(_trial_of(out_dir), log=None)
+    except Exception as e:                               # noqa: BLE001
+        if log:
+            log(f"[Warning] muscle_forces summary failed: {type(e).__name__}: {e}")
     return figs, rows
 
 
 def tidy(root, plots=True, log=print):
     """migrate() a tree (removing obsolete outputs), then (re)draw muscle_moments_<side>.png
-    (+ .csv) in every static_optimisation folder that has a force file and an ID next door."""
+    (+ .csv) in every SO folder that has a force file and an ID in its trial."""
     migrate(root, remove_obsolete=True, log=log)
     n = 0
     if plots:
         import matplotlib
         matplotlib.use("Agg")
         for dp, dn, _ in os.walk(root):
-            if os.path.basename(dp) != "static_optimisation":
+            if not _is_so_dir(dp):
                 continue
             dn[:] = []
             so = os.path.join(dp, FORCE)
-            idf = os.path.join(os.path.dirname(dp), "external_biomechanics",
+            idf = os.path.join(_trial_of(dp), "external_biomechanics",
                                "inverse_dynamics.sto")
             if os.path.exists(so) and os.path.exists(idf):
                 try:

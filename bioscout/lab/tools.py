@@ -424,8 +424,8 @@ def run_ceinms_python(job_dir, state, out, opts):
         shutil.copytree(os.path.dirname(ma_len), os.path.join(trial, "muscle_analysis"))
     so = output_of(job_dir, "so", "*StaticOptimization_force.sto")
     if so:                           # lets mew write its comparison vs SO
-        os.makedirs(os.path.join(trial, "static_optimisation"))
-        shutil.copy2(so, os.path.join(trial, "static_optimisation", "StaticOptimization_force.sto"))
+        os.makedirs(os.path.join(trial, "muscle_forces", "so"))
+        shutil.copy2(so, os.path.join(trial, "muscle_forces", "so", "StaticOptimization_force.sto"))
     if template("setup_JRA.xml"):    # mew reuses the trial's JRA setup as its template
         os.makedirs(os.path.join(trial, "joint_contact_forces"))
         shutil.copy2(template("setup_JRA.xml"), os.path.join(trial, "joint_contact_forces", "setup_JRA.xml"))
@@ -436,7 +436,7 @@ def run_ceinms_python(job_dir, state, out, opts):
     if res.get("jcf_error"):
         print(f"[tools] joint contact forces skipped: {res['jcf_error']}")
     # Flatten into out/ so the page lists them like any other tool's outputs.
-    mew_dir = os.path.join(trial, "mew")
+    mew_dir = os.path.join(trial, "muscle_forces", "mew")
     for f in os.listdir(mew_dir):
         src = os.path.join(mew_dir, f)
         if os.path.isfile(src):

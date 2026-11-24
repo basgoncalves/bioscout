@@ -72,7 +72,8 @@ CEINMS_AUTOPREP = False
 # ===========================================================================
 def _so_force_columns(trial):
     """Column names of a trial's StaticOptimization_force.sto (for contrib_groups callables)."""
-    f = os.path.join(trial.path, "static_optimisation", "StaticOptimization_force.sto")
+    from bioscout.simulate.mf_files import pick as _mfp
+    f = _mfp(os.path.join(trial.path, "muscle_forces", "so", "StaticOptimization_force.sto"))
     with open(f, encoding="utf-8", errors="replace") as fh:
         for ln in fh:
             if ln.strip().lower() == "endheader":
@@ -87,10 +88,10 @@ STEP_LOGS = {
     "ik": ("IK", "external_biomechanics/out.log"),
     "id": ("ID", "external_biomechanics/out.log"),
     "ma": ("MA", "muscle_analysis/out.log"),
-    "so": ("SO + muscle moments", "static_optimisation/out.log"),
+    "so": ("SO + muscle moments", "muscle_forces/so/out.log"),
     "jra": ("JRA (SO)", "joint_contact_forces/out.log"),
     "jra_contributions": ("JRA contributions (SO)", "joint_contact_forces/out.log"),
-    "ceinms_execution": ("CEINMS + muscle moments", "ceinms/out.log"),
+    "ceinms_execution": ("CEINMS + muscle moments", "muscle_forces/ceinms/out.log"),
     "ceinms_jra": ("JRA (CEINMS)", "joint_contact_forces/out.log"),
     "ceinms_jra_contributions": ("JRA contributions (CEINMS)", "joint_contact_forces/out.log"),
     "cmc": ("CMC + JRA", "forward_simulation/cmc/out.log"),
@@ -108,6 +109,16 @@ def _in_step_log(t, step, fn, **kw):
     label, rel = STEP_LOGS.get(step, (step, f"{step}.log"))
     trial = os.path.basename(os.path.normpath(t.path))
     path = os.path.join(t.path, rel)
+    try:                                         # "[<trial>]: path -> <folder>" once, in the run log
+        from bioscout.utils.shared import trial_header as _th
+        _th(t.path)
+    except Exception:                            # noqa: BLE001
+        pass
+    try:                                         # live results page follows this trial (bioscout.plot.live)
+        from bioscout.plot import live as _live
+        _live.step(t.path, f"{trial}: {label}")
+    except Exception:                            # noqa: BLE001
+        pass
     t0 = _time.perf_counter()
     err = None
     with _sh.step_log(path, f"{trial}: {label}") as info:
@@ -121,7 +132,13 @@ def _in_step_log(t, step, fn, **kw):
         dt = _time.perf_counter() - t0
         w = f"  {info['warnings']} warning(s)" if info["warnings"] else ""
         state = ("kept" if info.get("skipped") else "ok") if err is None else f"FAILED ({type(err).__name__}: {str(err).splitlines()[0][:120] if str(err) else ''})"
-        print(f"  [{trial}] {label:<27} {state:<6} {dt:7.1f} s{w}")
+        if err is None and info.get("skipped"):
+            import datetime as _dt
+            _ks = info.get("kept_since")
+            _when = f"(results from {_dt.datetime.fromtimestamp(_ks):%Y-%m-%d %H:%M})" if _ks else "(existing results)"
+            print(f"  [{trial}] {label:<27} kept   {_when}{w}")
+        else:
+            print(f"  [{trial}] {label:<27} {state:<6} {dt:7.1f} s{w}")
     if err is not None:
         raise err
     return out
@@ -1899,7 +1916,7 @@ class Iteration(IterationKeys):
                         the CMC forces -> ``<trial>/forward_simulation/``. Uses the
                         RRA kinematics/model when residual_reduction/ exists.
           do_mew      : mew (bioscout.simulate.mew, the Python muscle solver)
-                        -> JRA, into ``<trial>/mew/``. Needs IK/ID/MA and the SO
+                        -> JRA, into ``<trial>/muscle_forces/mew/``. Needs IK/ID/MA and the SO
                         force file (its residual/reserve columns balance the
                         JRA); missing prerequisites are filled, never
                         overwritten. ``mew_opts`` is passed to
@@ -2114,10 +2131,10 @@ class Iteration(IterationKeys):
                 # its result exists takes ~0 s and must not overwrite the real time
                 _out = {"ik": [t.ik], "id": [t.id], "so": [t.so_forces], "jra": [t.jra],
                         "ma": [os.path.join(t.ma, "_MuscleAnalysis_Length.sto")],
-                        "jra_contributions": [os.path.join(os.path.dirname(t.jra), "contributions_so.sto")],
+                        "jra_contributions": [os.path.join(os.path.dirname(t.jra), "contributions", "contributions_so.sto")],
                         "ceinms_execution": [os.path.join(t.ceinms_exe_out_rel(), "MuscleForces.sto")],
                         "ceinms_jra": [t.jra_ceinms],
-                        "ceinms_jra_contributions": [os.path.join(os.path.dirname(t.jra), "contributions_ceinms.sto")]
+                        "ceinms_jra_contributions": [os.path.join(os.path.dirname(t.jra), "contributions", "contributions_ceinms.sto")]
                         }.get(step, [])
                 _ran = any(os.path.exists(os.path.join(t.path, _p)) and
                            os.path.getmtime(os.path.join(t.path, _p)) >= _w0 - 1 for _p in _out)
@@ -2312,12 +2329,12 @@ class Iteration(IterationKeys):
 
         if do_cmc:
             # CMC alone (no open-loop forward replay): muscle-driven tracking ->
-            # JRA on the CMC forces in <trial>/joint_contact_forces/ (output_cmc.sto,
-            # jrf_so_vs_cmc.png, coverage, contributions_cmc), like SO.
+            # JRA on the CMC forces in <trial>/joint_contact_forces/ (jra_cmc.sto,
+            # jra_so_vs_cmc.png, coverage, contributions/cmc), like SO.
             _stage("CMC (computed muscle control -> joint reaction)", trials=names,
                    model=_model_disp("SO"),
                    output=os.path.join(os.path.abspath(self.path), "<trial>",
-                                       "forward_simulation", "cmc"),
+                                       "muscle_forces", "cmc"),
                    banner="CMC")
             for tn in names:
                 try:
@@ -2327,7 +2344,11 @@ class Iteration(IterationKeys):
                         _exbio(t, force=False)      # reuse existing IK/ID; only fill gaps
                     _timed(t, "cmc", t.run_forward, replace=replace, replay=False, duration=cmc_duration)
                     res["cmc"].append(tn)
-                    log(f"  [CMC ok] {tn} -> {os.path.abspath(os.path.join(t.path, 'joint_contact_forces', 'output_cmc.sto'))}")
+                    try:                            # muscle_forces/cmc/_MuscleMoments_* + summary
+                        t.calculate_muscle_moments(forces_type="cmc")
+                    except Exception as e:          # noqa: BLE001
+                        log(f"  [CMC] muscle moments skipped: {e}")
+                    log(f"  [CMC ok] {tn} -> {os.path.abspath(os.path.join(t.path, 'joint_contact_forces', 'jra_cmc.sto'))}")
                     _close_figs()
                 except Exception as e:
                     log(f"  [CMC ERROR] {tn}: {e}")
@@ -2359,7 +2380,7 @@ class Iteration(IterationKeys):
             for tn in names:
                 try:
                     t = self.trial(tn)
-                    _out = os.path.join(t.path, "mew", "JRA_ReactionLoads.sto")
+                    _out = os.path.join(t.path, "muscle_forces", "mew", "JRA_ReactionLoads.sto")
                     if os.path.exists(_out) and not replace:
                         log(f"  [mew skip] {tn} -- {_out} exists (replace=True to re-run)")
                         res["mew"].append(tn)
@@ -2371,7 +2392,8 @@ class Iteration(IterationKeys):
                     if not (do_muscle_analysis or do_so):
                         _timed(t, "ma", t.run_ma, replace=False)         # moment arms + lengths
                     from bioscout.simulate.so_files import pick as _pick, FORCE as _FORCE
-                    _so_f = _pick(os.path.join(t.path, "static_optimisation", _FORCE))
+                    from bioscout.simulate.mf_files import pick as _mfp
+                    _so_f = _pick(_mfp(os.path.join(t.path, "muscle_forces", "so", _FORCE)))
                     if not os.path.exists(_so_f):
                         log(f"  [mew] {tn}: no SO force file -- running SO first "
                             f"(its residual/reserve columns balance the JRA)")
@@ -2384,6 +2406,15 @@ class Iteration(IterationKeys):
                     if _o.get("jcf") and _r.get("jcf_error"):
                         log(f"  [mew JRA ERROR] {tn}: {_r['jcf_error']}")
                     res["mew"].append(tn)
+                    try:                            # muscle_forces/mew/_MuscleMoments_* + summary
+                        t.calculate_muscle_moments(forces_type="mew")
+                    except Exception as e:          # noqa: BLE001
+                        log(f"  [mew] muscle moments skipped: {e}")
+                    try:                            # joint_contact_forces/jra_compare.png
+                        from bioscout.plot.jra_compare import jra_compare as _jcmp
+                        _jcmp(t.path, log=None)
+                    except Exception as e:          # noqa: BLE001
+                        log(f"  [mew] jra_compare.png skipped: {e}")
                     log(f"  [mew ok] {tn} -> {_r['out_dir']}")
                     _close_figs()
                 except Exception as e:

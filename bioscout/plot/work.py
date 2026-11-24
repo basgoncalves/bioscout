@@ -235,7 +235,7 @@ def find_trials(session, iteration):
     return sorted(d for d in os.listdir(p)
                   if os.path.isdir(os.path.join(p, d))
                   and not d.startswith(("_", "."))
-                  and d not in ("ceinms_calibration", "static_optimisation"))
+                  and d not in ("ceinms_calibration", "static_optimisation", "muscle_forces"))
 
 
 def trial_inputs(session, iteration, trial, algo="SO", ceinms_dir=None):
@@ -248,10 +248,12 @@ def trial_inputs(session, iteration, trial, algo="SO", ceinms_dir=None):
     d = os.path.join(_iterations_root(session), iteration, trial)
     length = os.path.join(d, "muscle_analysis", "_MuscleAnalysis_Length.sto")
     if str(algo).upper() == "SO":
-        hits = glob.glob(os.path.join(d, "static_optimisation", "*force.sto"))
+        from bioscout.simulate.mf_files import find as _mff
+        hits = _mff(d, "so", "*force.sto")
     else:
         pat = ceinms_dir or "Execution_*"
-        hits = glob.glob(os.path.join(d, "ceinms", pat, "MuscleForces.sto"))
+        from bioscout.simulate.mf_files import find as _mff
+        hits = _mff(d, "ceinms", os.path.join(pat, "MuscleForces.sto"))
     hits = [h for h in hits if os.path.isfile(h)]
     force = max(hits, key=os.path.getmtime) if hits else None
     return (force, length if os.path.isfile(length) else None)

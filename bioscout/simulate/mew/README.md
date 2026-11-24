@@ -38,7 +38,7 @@ From a session it is a pipeline stage like SO (model and body mass come from
 an existing `mew/` result is skipped unless `replace=True`):
 
 ```python
-Session(session_dir).iteration("gpk").run(trials=["Walking_01"], do_mew=True)
+Session(session_dir).iteration("gpk_v4_016").run(trials=["Walking_01"], do_mew=True)
 ```
 ```bash
 bioscout simulate mew <session_dir> --iteration gpk --trial Walking_01
@@ -149,8 +149,8 @@ python -m bioscout.simulate.mew selftest
 
 # bundled real trial (repo root; example_data/ is gitignored, so local only):
 # OrthoLoad H1L level walking, scaled GPK model, measured hip contact force alongside
-T=example_data/orthoload/simulations/H1_orthoload/11_05_06/3_iterations/gpk/Walking_01
-M=example_data/orthoload/models/personalised/H1_orthoload/11_05_06/gpk_scaled.osim
+T=example_data/orthoload/simulations/H1_orthoload/11_05_06/3_iterations/gpk_v4_016/Walking_01
+M=example_data/orthoload/models/personalised/H1_orthoload/11_05_06/gpk_v4_016_scaled.osim
 python -m bioscout.simulate.mew analyse $T --model $M --jcf
 
 # what does this trial have, and what tier does it reach?

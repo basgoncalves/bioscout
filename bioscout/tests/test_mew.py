@@ -24,9 +24,9 @@ import numpy as np
 _REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir))
 _ORTHO = os.path.join(_REPO, "example_data", "orthoload")
 _TRIAL = os.path.join(_ORTHO, "simulations", "H1_orthoload", "11_05_06",
-                      "3_iterations", "gpk", "Walking_01")
+                      "3_iterations", "gpk_v4_016", "Walking_01")
 _MODEL = os.path.join(_ORTHO, "models", "personalised", "H1_orthoload", "11_05_06",
-                      "gpk_scaled.osim")
+                      "gpk_v4_016_scaled.osim")
 
 
 class TestSynthetic(unittest.TestCase):
@@ -128,7 +128,7 @@ class TestPipelineWiring(unittest.TestCase):
         cwd = os.getcwd()
         try:
             it = Session(os.path.dirname(os.path.dirname(os.path.dirname(_TRIAL))),
-                         project_dir=_ORTHO).iteration("gpk")
+                         project_dir=_ORTHO).iteration("gpk_v4_016")
             lines = []
             it.run(trials=["__no_such_trial__"], do_muscle_analyser=True, log=lines.append)
         finally:

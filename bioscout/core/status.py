@@ -15,7 +15,7 @@ Runs nothing and writes nothing. Every column is a file test:
     exported  trials with 2_experimental/<trial>/
 
 `solved` is the joint reaction after static optimisation
-(``joint_contact_forces/output_so.sto``) -- the contact
+(``joint_contact_forces/jra_so.sto``) -- the contact
 force a project reports -- not merely "SO wrote something".
 
 The roster comes from ``project.yaml``'s ``project:`` section when it has one
@@ -35,10 +35,10 @@ STAGE_OUTPUTS = [
     ("IK",     "external_biomechanics/joint_angles.mot"),
     ("ID",     "external_biomechanics/inverse_dynamics.sto"),
     ("MA",     "muscle_analysis/_MuscleAnalysis_Length.sto"),
-    ("SO",     "static_optimisation/*StaticOptimization_force.sto"),   # + legacy SO_ prefix
-    ("CEINMS", "ceinms/Execution_a*/MuscleForces.sto"),
-    ("mew",    "mew/MuscleForces.sto"),
-    ("JRA",    "joint_contact_forces/output_so.sto"),
+    ("SO",     "muscle_forces/so/*StaticOptimization_force.sto"),   # + legacy SO_ prefix (3.3.0 layout)
+    ("CEINMS", "muscle_forces/ceinms/Execution_a*/MuscleForces.sto"),
+    ("mew",    "muscle_forces/mew/MuscleForces.sto"),
+    ("JRA",    "joint_contact_forces/jra_so.sto"),
 ]
 
 NON_SUBJECT_DIRS = {"_to_delete", "_rmtest", "backups", "_export"}

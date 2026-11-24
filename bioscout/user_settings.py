@@ -18,7 +18,7 @@ SETTINGS = {
                            "print everything live in the terminal too (same as --verbose)"),
     "open_log":           (True, "BIOSCOUT_OPEN_LOG",
                            "open the run log (and the running step's log) in your editor"),
-    "step_logs":          (True, "BIOSCOUT_STEP_LOGS",
+    "detailed_log":       (True, "BIOSCOUT_STEP_LOGS",
                            "each step's details in its own log beside its results; the run log keeps one line per step"),
     "log_viewer":         ("", "BIOSCOUT_LOG_VIEWER",
                            'command that opens a log, e.g. "code -r" or "notepad++"; empty: VS Code, else the system app'),
@@ -26,6 +26,12 @@ SETTINGS = {
                            "folder for every run log; empty: <project>/logs"),
     "contributions_jobs": (8, "BIOSCOUT_JCF_JOBS",
                            "parallel OpenSim JRA runs for the JRA contributions (at most CPUs - 1)"),
+    "ma_equilibrium":     (True, "BIOSCOUT_MA_EQUILIBRIUM",
+                           "OpenSim muscle analysis solves fibre/tendon equilibrium (real fibre lengths/velocities; slower). false: moment arms + MTU lengths only are right"),
+    "live_results":       (True, "BIOSCOUT_LIVE",
+                           "live results page (BioScout Web's summary) while a command runs, updated after every step; the terminal prints its link (Ctrl+click; in VS Code it opens in a VS Code tab)"),
+    "web_dir":            ("", "BIOSCOUT_WEB_DIR",
+                           "bioscout_web folder the live page takes its figures from; empty: ../bioscout_web next to the bioscout repo"),
     "ma_method":          ("opensim", "BIOSCOUT_MA_METHOD",
                            "OpenSim engine muscle analysis: opensim (full MuscleAnalysis tool) | fast (bioscout, finite differences)"),
 }
@@ -63,6 +69,8 @@ def load():
         try:
             import yaml
             got = yaml.safe_load(open(p, encoding="utf-8")) or {}
+            if "step_logs" in got and "detailed_log" not in got:          # renamed 2026-11-24
+                got["detailed_log"] = got["step_logs"]
             vals.update({k: v for k, v in got.items() if k in SETTINGS and v is not None})
         except Exception as e:                                   # noqa: BLE001
             print(f"[bioscout] could not read {p}: {e} -- defaults used", file=sys.stderr)

@@ -159,7 +159,10 @@ def run_joint_reaction(model, kinematics, grf_xml, forces_file, out_dir, *,
 
 def _find_jra_template(out_dir) -> Optional[str]:
     """Reuse the trial's existing JRA setup (SO or CEINMS) as the template."""
+    # out_dir is <trial>/muscle_forces/mew (layout 3.3.0) or <trial>/mew (older)
     trial = os.path.dirname(os.path.abspath(str(out_dir)))
+    if os.path.basename(trial) == "muscle_forces":
+        trial = os.path.dirname(trial)
     jcf_dir = os.path.join(trial, "joint_contact_forces")
     for name in ("setup_JRA_SO.xml", "setup_JRA_CEINMS.xml", "setup_JRA.xml"):
         p = os.path.join(jcf_dir, name)

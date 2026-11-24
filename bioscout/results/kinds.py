@@ -84,24 +84,24 @@ register_file("joint_angles", r"external_biomechanics/joint_angles\.mot$", unit=
 register_file("joint_moments", r"external_biomechanics/inverse_dynamics\.sto$", unit="Nm",
               aliases=("id",), description="inverse dynamics (N*m / N)")
 # static optimisation
-register_file("muscle_forces_so", r"static_optimisation/StaticOptimization_force\.sto$",
+register_file("muscle_forces_so", r"(?:static_optimisation|muscle_forces/so)/StaticOptimization_force\.sto$",
               unit="N", aliases=("so_forces",), description="static optimisation muscle forces")
 register_file("muscle_activations_so",
-              r"static_optimisation/StaticOptimization_activation\.sto$", unit="-",
+              r"(?:static_optimisation|muscle_forces/so)/StaticOptimization_activation\.sto$", unit="-",
               aliases=("so_activations",), description="static optimisation activations")
 # joint reaction analysis
-register_file("joint_contact_forces_{1}", r"joint_contact_forces/output_(\w+)\.sto$",
+register_file("joint_contact_forces_{1}", r"joint_contact_forces/(?:jra|output)_(\w+)\.sto$",
               unit="N", aliases=("jcf",), description="joint contact forces (JRA)")
-register_file("jcf_contributions_{1}", r"contributions_(\w+)\.sto$", unit="N",
+register_file("jcf_contributions_{1}", r"(?:contributions_|contributions/)(\w+)\.sto$", unit="N",
               description="per-muscle contributions to joint contact force")
 # muscle analysis
 register_file("moment_arms/{1}", r"_MuscleAnalysis_MomentArm_(\w+)\.sto$", unit="m",
               description="muscle moment arms, one file per coordinate")
 register_file("muscle_moments_ma/{1}", r"_MuscleAnalysis_Moment_(\w+)\.sto$", unit="Nm",
               description="MuscleAnalysis moments, one file per coordinate")
-register_file("muscle_moments_so/{1}", r"_MuscleMoments_(\w+)_so\.sto$", unit="Nm",
+register_file("muscle_moments_so/{1}", r"(?:_MuscleMoments_(\w+)_so|muscle_forces/so/_MuscleMoments_(\w+))\.sto$", unit="Nm",
               description="muscle moments from SO forces, one file per coordinate")
-register_file("muscle_moments_ceinms/{1}", r"_MuscleMoments_(\w+)_ceinms\.sto$", unit="Nm",
+register_file("muscle_moments_ceinms/{1}", r"(?:_MuscleMoments_(\w+)_ceinms|muscle_forces/ceinms/_MuscleMoments_(\w+))\.sto$", unit="Nm",
               description="muscle moments from CEINMS forces, one file per coordinate")
 register_file("muscle_tendon_lengths", r"_MuscleAnalysis_Length\.sto$", unit="m",
               aliases=("lengths",), description="musculotendon lengths")
@@ -145,7 +145,7 @@ def match(rel: str) -> Tuple[Optional[str], Optional[FileKind]]:
                 return None, k
             var = k.name
             if "{1}" in var:
-                g = m.group(1)
+                g = next((x for x in m.groups() if x), m.group(1))
                 var = var.replace("{1}", g if "/" in var else _snake(g))
             return var, k
     parent = os.path.basename(os.path.dirname(rel))

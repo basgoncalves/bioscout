@@ -110,6 +110,8 @@ if {"--model"} & set(sys.argv[1:]) and sys.argv[1:3] != ["plot", "jcf"]:
 #     positionals. Verbs are translated into the old flags HERE and the module
 #     then carries on exactly as before.
 # ---------------------------------------------------------------------------
+if sys.argv[1:2] in (["-open"], ["--open"]):          # `bioscout -open FILE` == `bioscout open FILE`
+    sys.argv[1] = "open"
 _first_token = next((a for a in sys.argv[1:] if not a.startswith("-")), None)
 _wants_help = bool({"-h", "--help"} & set(sys.argv[1:]))
 if sys.argv[1:]:
