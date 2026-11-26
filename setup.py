@@ -87,6 +87,8 @@ setup(
         'bioscout.models': ['*.txt', 'generic/*/*.osim', 'generic/*/*.json',
                             'generic/*/*.md', 'generic/*/Geometry/*'],
         'bioscout.setup_files': ['*.xml', '*.txt'],
+        # summary.html: the live results page's own JS + Plotly (plot/trial_summary.py)
+        'bioscout.plot': ['summary_web/*.js', 'summary_web/*.md'],
         'bioscout.model.mri2msk': ['templates/*.xml', 'assets/*.png', 'assets/*.ico', '*.md'],
         'bioscout.tests': ['*.xml'],
         # The bone-landmark template is the source side of every TPS warp;

@@ -34,20 +34,31 @@ def updir(path, levels=1):
 
 
 _CURRENT_TRIAL = None
+_PENDING_HEADER = None      # a trial header printed before the run log existed
 
 
 def trial_header(trial_path):
     """Once per trial and command: a blank line, ``[<trial>]: path -> <trial folder>``
     and a blank line, so every line after it belongs to that trial (no [trial]
     prefix needed) and the folder is one click away in the log."""
-    global _CURRENT_TRIAL
+    global _CURRENT_TRIAL, _PENDING_HEADER
     try:
         p = os.path.abspath(str(trial_path))
         name = os.path.basename(os.path.normpath(p))
         if name == _CURRENT_TRIAL:
             return
         _CURRENT_TRIAL = name
-        print(f"\n[{name}]: path -> {p}\n", flush=True)
+        line = f"[{name}] -> {p}\n"
+        if _LOG_STARTED:
+            print(line, flush=True)                          # run log (+ console when it passes the filter)
+            if _SAVED_STREAMS is not None:                   # console filtered: show it there too
+                try:
+                    print(line, file=_SAVED_STREAMS[0], flush=True)
+                except Exception:
+                    pass
+        else:                   # no run log yet (e.g. moco post): show it now, repeat it under the log header
+            _PENDING_HEADER = line
+            print(line, flush=True)
     except Exception:
         pass
 
@@ -473,6 +484,26 @@ def _open_in_editor(path):
         pass          # opening the log is a convenience; never fail a run over it
 
 
+def _recent_run_log(log_dir):
+    """The newest bioscout_*.log in ``log_dir`` if it was written within the run gap
+    (``BIOSCOUT_LOG_RUN_GAP`` minutes, default 15), else None."""
+    try:
+        gap = float(os.environ.get("BIOSCOUT_LOG_RUN_GAP", "15"))
+    except ValueError:
+        gap = 15.0
+    if gap <= 0:
+        return None
+    try:
+        logs = [os.path.join(log_dir, n) for n in os.listdir(log_dir)
+                if n.startswith("bioscout_") and n.endswith(".log")]
+    except OSError:
+        return None
+    if not logs:
+        return None
+    newest = max(logs, key=os.path.getmtime)
+    return newest if time.time() - os.path.getmtime(newest) <= 60 * gap else None
+
+
 def start_logging(name="run", log_dir=None, filename=None, append=False,
                   capture=None):
     """Open a timestamped project log file, with a run heading.
@@ -528,12 +559,17 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
         # run logs alongside real text files.
         # No subject/session in the name (2026-08-17) — the heading inside
         # the file says what was run.
+        # 2026-11-25: ONE log per run. Commands started back to back (a chain pasted
+        # into the terminal: ma -> so -> jra -> ceinms -> moco) append to the same
+        # bioscout_<time>.log, each under its own "=== <command>" heading, instead of
+        # one file per command. A new file starts when the newest log has been quiet
+        # for longer than BIOSCOUT_LOG_RUN_GAP minutes (default 15; 0 = always a new
+        # file, the old behaviour). The command is no longer in the file name -- the
+        # headings inside say what ran.
         filename = f"bioscout_{datetime.datetime.now():%Y%m%d_%H%M%S}.log"
-        # 2026-11-04: + the command (bioscout_<time>_simulate_so_gpkv4.log), so runs a
-        # few seconds apart can be told apart without opening them
-        _tag = _command_tag()
-        if _tag:
-            filename = filename[:-4] + "_" + _tag + ".log"
+        _recent = None if append else _recent_run_log(log_dir)
+        if _recent:
+            filename, append = os.path.basename(_recent), True
     path = os.path.join(log_dir, filename)
     # Two runs in the same second must not overwrite each other's log.
     if not append and os.path.exists(path):
@@ -551,11 +587,20 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
             _prev.close()
         except Exception:
             pass
+    _continuing = append and os.path.exists(path) and os.path.getsize(path) > 0
     f = open(path, "a" if append else "w", encoding="utf-8")
-    f.write(f"\n{'=' * 72}\n"
-            f"=== {name}   {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n"
-            f"{LOG_DISCLAIMER}\n"
-            f"{'=' * 72}\n")
+    _cmd = " ".join(["bioscout"] + [os.path.basename(a) if os.sep in a and not os.path.isdir(a) else a
+                                    for a in sys.argv[1:]]) if _console_owned() else ""
+    if _continuing:        # next command of the same run: a heading, no second disclaimer
+        f.write(f"\n{'=' * 72}\n"
+                f"=== {name}   {datetime.datetime.now():%Y-%m-%d %H:%M:%S}"
+                + (f"   $ {_cmd}" if _cmd else "") + f"\n{'=' * 72}\n")
+    else:
+        f.write(f"\n{'=' * 72}\n"
+                f"=== {name}   {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n"
+                + (f"$ {_cmd}\n" if _cmd else "")
+                + f"{LOG_DISCLAIMER}\n"
+                f"{'=' * 72}\n")
     f.flush()
     _LOG_STARTED, _LOG_HANDLE = True, f   # mark started so auto-logging won't re-open
     _LOG_FINISHED = False                 # fresh run — allow the finish hook to write
@@ -597,6 +642,14 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
     if capture or _SAVED_STREAMS is not None:
         print(f"[bioscout] logging '{name}' -> {path}\n{'=' * 72}",
               file=(console_stream() if QUIET_CONSOLE else sys.stdout))
+        global _PENDING_HEADER
+        if _PENDING_HEADER:
+            try:
+                f.write(_PENDING_HEADER + "\n")
+                f.flush()
+            except Exception:
+                pass
+            _PENDING_HEADER = None
         if QUIET_CONSOLE:
             _argv = list(sys.argv)
             _argv[0] = os.path.splitext(os.path.basename(_argv[0]))[0] or "bioscout"
@@ -608,8 +661,8 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
             # Redirecting the process's own descriptors catches OpenSim's C++
             # output, but leaving them redirected at interpreter teardown
             # corrupts the parent terminal (Git Bash loses its prompt). It is
-            # opt-in until that is handled properly, and always restored.
-            if os.environ.get("BIOSCOUT_QUIET_FD") == "1":
+            # on by default (user setting hide_opensim_output); always restored at exit.
+            if os.environ.get("BIOSCOUT_QUIET_FD", "1") == "1":   # user setting hide_opensim_output (default on, 2026-11-26)
                 _redirect_fds(f)
                 import atexit as _at
                 _at.register(_restore_fds)

@@ -930,6 +930,8 @@ class IterationKeys(_YamlEdit):
         rel = self.config.get(key)
         if not rel:
             return None
+        if key == "so_actuators" and isinstance(rel, dict):
+            return dict(rel)          # dict form: built per trial from the model + ID
         if key == "so_actuators":
             # `percent_XX` is a recipe, not a path: the file is built per trial
             from bioscout.simulate.so_actuators import percent_spec as _pct
@@ -1462,7 +1464,36 @@ def ceinms_for(cfg, iteration=None) -> dict:
         it = _iteration_blocks(cfg).get(iteration) or {}
         if isinstance(it.get("ceinms"), dict):
             out.update(it["ceinms"])
+    # ceinms.execution: {alpha, beta, gamma, mode, ...} (2026-11-26) -- the execution settings grouped
+    # next to ceinms.calibration; flattened so every reader still finds out["alpha"] etc.
+    for k in ("execution", "excecution"):
+        if isinstance(out.get(k), dict):
+            out.update(out.pop(k))
     return out
+
+
+def _own_calibration(cfg, iteration):
+    """The iteration's OWN ``ceinms.calibration`` (2026-11-26), canonicalised, or None.
+
+    A flat block ``{optimalFiberLength: [0.85, 1.15], ...}`` is the bounds themselves; a named block
+    with exactly one entry is that entry. It wins over the session-wide ``ceinms.calibration``
+    (before this, an iteration's own block was silently ignored and settings.py's bounds were used)."""
+    if not (iteration and isinstance(cfg, dict)):
+        return None
+    it = _iteration_blocks(cfg).get(iteration) or {}
+    ce = it.get("ceinms") if isinstance(it.get("ceinms"), dict) else {}
+    raw = ce.get("calibration", ce.get("calibration_params"))
+    if not isinstance(raw, dict) or not raw:
+        return None
+    vals = list(raw.values())
+    if all(isinstance(v, dict) for v in vals):
+        if len(raw) != 1:
+            raise ValueError(f"iteration {iteration!r}: ceinms.calibration holds {len(raw)} named configs "
+                             f"({sorted(raw)}); an iteration's own block must be ONE set of bounds")
+        raw = vals[0]
+    elif any(isinstance(v, dict) for v in vals):
+        raise ValueError(f"iteration {iteration!r}: ceinms.calibration mixes bounds and named configs")
+    return {_cal_param(k): _cal_value(v) for k, v in raw.items()}
 
 
 def _ceinms_block(cfg) -> dict:
@@ -1554,6 +1585,8 @@ def calibration_name_for(cfg, iteration=None) -> Optional[str]:
     # nested one when it is there so the selector follows the block it selects
     # from — a nested `calibration:` with a top-level `default_calibration:`
     # would otherwise name a config out of the block it is not in.
+    if _own_calibration(cfg, iteration) is not None:
+        return f"{iteration} (own)"
     view = cfg
     ce = _ceinms_block(cfg)
     if DEFAULT_CALIBRATION_KEY in ce and isinstance(cfg, dict):
@@ -1574,6 +1607,9 @@ def resolve_calibration(cfg, iteration=None, *, strict=True) -> Dict[str, str]:
     Anything the config does not mention is left to settings.py — a config
     naming only ``optimalFiberLength`` overrides that bound and nothing else.
     """
+    own = _own_calibration(cfg, iteration)
+    if own is not None:
+        return dict(own)
     try:
         blocks = calibration_configs(cfg)
         if not blocks:

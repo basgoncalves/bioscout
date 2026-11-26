@@ -15,7 +15,7 @@ jra_*; the subfolders name their contents, so the files inside do not repeat it:
 
     joint_contact_forces/
         jra_so.sto  jra_ceinms.sto  jra_moco.sto  jra_cmc.sto  setup_JRA_*.xml  out.log   (data and figure share the name)
-        jra_so.png  jra_moco.png  jra_so_vs_moco.png  jra_so_vs_ceinms.png  jra_so_vs_cmc.png
+        jra_so.png  jra_ceinms.png  jra_moco.png  jra_cmc.png  jra_compare.png (every solver)
         contributions/  <t>.sto / .png (+ legacy contributions_<t>/ detail folders)
         coverage/       jrf_<origin>_coverage_<plane>.png
 
@@ -42,7 +42,7 @@ def output(origin):
 
 
 def figure(*origins):
-    """``jra_so.png``, ``jra_so_vs_ceinms.png``, ... (in the folder itself)."""
+    """``jra_so.png``, ``jra_compare.png``, ... (in the folder itself)."""
     return "jra_" + "_vs_".join(str(o).lower() for o in origins) + ".png"
 
 
@@ -166,9 +166,21 @@ def _moves(jcf_dir):
     return out
 
 
+_PAIRWISE = re.compile(r"^(jra|jrf)_[a-z0-9]+_vs_[a-z0-9]+\.png$")   # replaced by jra_compare.png (3.3.0)
+
+
+def _obsolete(jcf_dir):
+    out = []
+    for sub in ("", FIGURES):
+        d = os.path.join(jcf_dir, sub)
+        if os.path.isdir(d):
+            out += [os.path.join(d, b) for b in os.listdir(d) if _PAIRWISE.match(b)]
+    return out
+
+
 def needs_update(jcf_dir):
     """True when a joint_contact_forces folder is not in the current layout."""
-    return bool(os.path.isdir(jcf_dir) and _moves(jcf_dir))
+    return bool(os.path.isdir(jcf_dir) and (_moves(jcf_dir) or _obsolete(jcf_dir)))
 
 
 def migrate_dir(jcf_dir, dry=False):
@@ -180,6 +192,13 @@ def migrate_dir(jcf_dir, dry=False):
     done = []
     if not os.path.isdir(jcf_dir):
         return done
+    for po in _obsolete(jcf_dir):                 # jra_so_vs_*.png -> jra_compare.png
+        if not dry:
+            try:
+                os.remove(po)
+            except OSError:
+                continue
+        done.append((po, None))
     for po, pn in _moves(jcf_dir):
         if os.path.isdir(po):
             if not dry and not os.path.exists(pn):

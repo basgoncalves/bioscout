@@ -9,6 +9,8 @@ Outputs (all under <model_dir>/validation/<model>/):
   - momentarm_<coord>.png / length_<coord>.png  before vs after grids
         (literature bands overlaid on hip-flexion moment-arm panels where available)
   - validation_moment_arms.png + validation_rmse.csv   full literature comparison
+  - validation_max_muscle_moments.png + .csv           max isometric moment of every muscle
+                                                       across each joint's range (model as is)
 
 Coordinate-SWEEP (motion-free) tool. For motion-driven checking against a .mot,
 use run_muscle_checker.py.
@@ -181,6 +183,20 @@ def main(argv=None):
         timings["validation"] = time.perf_counter() - t
         if vp:
             log.info("saved %s", vp)
+
+    # -- STEP 6: maximum isometric moment of every muscle across each joint's range --
+    if args.validate:
+        log.info("=" * 64); log.info("STEP 6  Maximum muscle moments"); log.info("=" * 64)
+        t = time.perf_counter()
+        try:
+            from .max_moments import run_max_moments
+            mp = run_max_moments(model, out, side=args.val_side,
+                                 lit_csv=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                      "validation", "literature_strength.csv"))
+            log.info("saved %s", mp)
+        except Exception as e:                                   # noqa: BLE001
+            log.warning("max muscle moments failed: %s: %s", type(e).__name__, e)
+        timings["max_moments"] = time.perf_counter() - t
 
     log.info("-" * 64)
     log.info("SUMMARY: %s", fix.summary)

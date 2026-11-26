@@ -278,3 +278,170 @@ def bound_controls(actuators_xml, id_sto, t0=None, t1=None, margin=1.1, out_xml=
             changed[name] = (old, f_old, f_new)
     tree.write(out_xml or actuators_xml, encoding="UTF-8", xml_declaration=True)
     return changed
+
+
+# ---------------------------------------------------------------------------
+# so_actuators as a dict in session.yaml (2026-11-26)
+#
+#   so_actuators: {default: 20pct, controls: [-1, 1],
+#                  pelvis_tx: 110pct, pelvis_tilt: 110pct, ...,
+#                  hip_flexion: 20pct,              # both sides
+#                  hip_adduction_r: 50,             # N*m (N for pelvis_t*)
+#                  ankle_angle: [20pct, 0, 1]}      # [optimal_force, min, max]
+#
+# Values: a number = optimal_force; "20pct" / "20%" = 20 % of THIS trial's
+# peak |ID generalised force| of that coordinate; a list adds the control
+# limits. Keys: coordinate names, with or without _r/_l (the side-specific key
+# wins), or the actuator name (FX..MZ, lumbar_ext). `default` covers the rest;
+# without it a coordinate left out is an error. `controls` = limits of every
+# entry without its own (default [-1, 1]). The actuators come from the MODEL:
+# every unlocked, non-coupled coordinate -> pelvis_t* = PointActuator FX/FY/FZ
+# at the pelvis COM, pelvis rotations = TorqueActuator MX/MY/MZ, lumbar_* =
+# lumbar_ext/bend/rot, every other = <coord>_reserve. `coord: null` = no actuator.
+# ---------------------------------------------------------------------------
+
+#: pelvis coordinate -> (actuator name, kind, axis)
+PELVIS_ACTUATORS = {
+    "pelvis_tx": ("FX", "PointActuator", "1 0 0"),
+    "pelvis_ty": ("FY", "PointActuator", "0 1 0"),
+    "pelvis_tz": ("FZ", "PointActuator", "0 0 1"),
+    "pelvis_list": ("MX", "TorqueActuator", "1 0 0"),
+    "pelvis_rotation": ("MY", "TorqueActuator", "0 1 0"),
+    "pelvis_tilt": ("MZ", "TorqueActuator", "0 0 1"),
+}
+LUMBAR_NAMES = {"lumbar_extension": "lumbar_ext", "lumbar_bending": "lumbar_bend",
+                "lumbar_rotation": "lumbar_rot"}
+SPEC_KEYS = {"default", "controls"}
+
+
+def is_spec(value):
+    """True for the dict form of so_actuators."""
+    return isinstance(value, dict)
+
+
+def _parse_value(v):
+    """-> (kind, number) with kind 'abs' | 'pct'."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return "abs", float(v)
+    import re
+    s = str(v).strip().lower().replace(" ", "")
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(pct|%)", s) or re.fullmatch(r"(?:pct|%)(\d+(?:\.\d+)?)", s)
+    if m:
+        return "pct", float(m.group(1))
+    try:
+        return "abs", float(s)
+    except ValueError:
+        raise ValueError(f"so_actuators: cannot read {v!r} (a number, '20pct' or '20%')")
+
+
+def _parse_entry(v, controls):
+    """value | [value, min, max] -> (kind, number, (min, max))."""
+    if isinstance(v, (list, tuple)):
+        if len(v) != 3:
+            raise ValueError(f"so_actuators: {v!r} -- a list is [optimal_force, min, max]")
+        k, x = _parse_value(v[0])
+        return k, x, (float(v[1]), float(v[2]))
+    k, x = _parse_value(v)
+    return k, x, controls
+
+
+def model_coordinates(osim_path):
+    """[(coordinate, pelvis COM 'x y z' or None)] -- unlocked, not a coupler's
+    dependent, in model order."""
+    root = ET.parse(osim_path).getroot()
+    dep = {(e.text or "").strip() for e in root.iter("dependent_coordinate_name")}
+    out = []
+    for c in root.iter("Coordinate"):
+        name = c.get("name")
+        if not name or name in dep:
+            continue
+        if (c.findtext("locked") or "false").strip().lower() == "true":
+            continue
+        out.append(name)
+    com = "0 0 0"
+    for b in root.iter("Body"):
+        if b.get("name") == "pelvis":
+            com = (b.findtext("mass_center") or com).strip()
+    return out, com
+
+
+def _lookup(spec, coord, act):
+    for k in (coord, act, coord[:-2] if coord[-2:] in ("_r", "_l") else None):
+        if k and k in spec:
+            return k, spec[k]
+    if "default" in spec:
+        return "default", spec["default"]
+    return None, None
+
+
+def build_from_spec(spec, model_path, id_sto, out_xml, t0=None, t1=None, floor=1.0):
+    """Write the SO actuator file for one trial from the dict ``spec``.
+    Returns [(actuator, coordinate, key_used, kind, value, peak, optimal_force, (min, max))]."""
+    import math
+    import pandas as pd
+    spec = dict(spec)
+    controls = tuple(float(x) for x in spec.get("controls", (-1, 1)))
+    coords, com = model_coordinates(model_path)
+    known = set(coords) | {a for a, _, _ in PELVIS_ACTUATORS.values()} | set(LUMBAR_NAMES.values())
+    known |= {c[:-2] for c in coords if c[-2:] in ("_r", "_l")}
+    unknown = [k for k in spec if k not in SPEC_KEYS and k not in known]
+    if unknown:       # e.g. condyle coordinates named for a model that has them locked
+        warnings.warn(f"[SO] so_actuators: {unknown} are not unlocked coordinates of "
+                      f"{os.path.basename(model_path)} -- ignored")
+    d = None
+    if id_sto and os.path.isfile(id_sto):
+        with open(id_sto, encoding="utf-8", errors="replace") as fh:
+            skip = next(i for i, ln in enumerate(fh) if ln.strip().lower() == "endheader") + 1
+        d = pd.read_csv(id_sto, sep=r"\s+", skiprows=skip)
+        if t0 is not None:
+            d = d[d["time"] >= t0 - 1e-9]
+        if t1 is not None:
+            d = d[d["time"] <= t1 + 1e-9]
+    doc = ET.Element("OpenSimDocument", Version="40600")
+    objs = ET.SubElement(ET.SubElement(doc, "ForceSet", name="so_actuators_spec"), "objects")
+    rows, missing = [], []
+    for c in coords:
+        kind_tag, axis = "CoordinateActuator", None
+        if c in PELVIS_ACTUATORS:
+            act, kind_tag, axis = PELVIS_ACTUATORS[c]
+        else:
+            act = LUMBAR_NAMES.get(c, f"{c}_reserve")
+        key, v = _lookup(spec, c, act)
+        if key is None:
+            missing.append(c)
+            continue
+        if v is None or str(v).strip().lower() in ("none", "off", "no"):
+            continue                     # `coord: null` -> no actuator on it
+        kind, x, lim = _parse_entry(v, controls)
+        peak = None
+        if kind == "pct":
+            col = next((f"{c}_{s}" for s in ("moment", "force")
+                        if d is not None and f"{c}_{s}" in d.columns), None)
+            if col is None or not len(d):
+                raise ValueError(f"so_actuators: {c}: {v!r} needs the ID column "
+                                 f"{c}_moment/_force ({id_sto})")
+            peak = float(d[col].abs().max())
+            f = max(float(floor), x / 100.0 * peak)
+        else:
+            f = x
+        e = ET.SubElement(objs, kind_tag, name=act)
+        ET.SubElement(e, "min_control").text = "-Inf" if math.isinf(lim[0]) else f"{lim[0]:g}"
+        ET.SubElement(e, "max_control").text = "Inf" if math.isinf(lim[1]) else f"{lim[1]:g}"
+        if kind_tag == "PointActuator":
+            ET.SubElement(e, "body").text = "pelvis"
+            ET.SubElement(e, "point").text = com
+            ET.SubElement(e, "direction").text = axis
+        elif kind_tag == "TorqueActuator":
+            ET.SubElement(e, "bodyA").text = "pelvis"
+            ET.SubElement(e, "bodyB").text = "ground"
+            ET.SubElement(e, "axis").text = axis
+        else:
+            ET.SubElement(e, "coordinate").text = c
+        ET.SubElement(e, "optimal_force").text = f"{f:.3f}"
+        rows.append((act, c, key, kind, x, peak, f, lim))
+    if missing:
+        raise ValueError(f"so_actuators: no value for {missing} -- add them or a `default:`")
+    os.makedirs(os.path.dirname(os.path.abspath(out_xml)), exist_ok=True)
+    ET.indent(doc, "   ")
+    ET.ElementTree(doc).write(out_xml, encoding="UTF-8", xml_declaration=True)
+    return rows

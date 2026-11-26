@@ -102,7 +102,8 @@ class Mew:
     def run(self, *, tier: Optional[Tier] = None,
             weights: Optional[SolverWeights] = None,
             smoothing: Optional[float] = None, filter_hz: Optional[float] = None,
-            emg_delay=0.045, emg_gains=None) -> MuscleForceResult:
+            emg_delay=0.045, emg_gains=None, titin=False,
+            jcf_weight: Optional[float] = None) -> MuscleForceResult:
         """Solve the trial at the highest supported tier (or a pinned one).
 
         Two independent smoothing controls, because they are genuinely different
@@ -125,6 +126,10 @@ class Mew:
             differentiate, or feed to JointReaction.
 
         Prefer ``smoothing``; reach for ``filter_hz`` only when you know why.
+
+        ``titin``       False | True/"wlc" | dict of TitinModel fields (titin.py)
+        ``jcf_weight``  SolverWeights.zeta: also minimise the per-joint sum of
+                        crossing muscle forces (in BW), a linear JCF proxy
         """
         sub, inp = self.subject, self.inputs
 
@@ -137,6 +142,11 @@ class Mew:
                 warnings.append(
                     "solver smoothing is OFF (smoothing=0): frames are solved "
                     "independently, so expect frame-to-frame chatter like SO's")
+
+        if jcf_weight is not None:
+            w = replace(w, zeta=float(jcf_weight))
+        from .titin import as_titin
+        titin_model = as_titin(titin)
 
         # -- align every signal onto the kinematics clock ------------------
         q = as_frame(inp.kinematics, "kinematics")
@@ -209,7 +219,9 @@ class Mew:
         # -- solve ---------------------------------------------------------
         mtu = build_mtu(params, tendon=self.tendon)
         dt = float(np.median(np.diff(times))) if len(times) > 1 else None
-        sol = FrameSolver(mtu, w).solve(l_mt, v_mt, R, M,
+        bw = sub.mass * 9.80665 if getattr(sub, "mass", None) else None
+        sol = FrameSolver(mtu, w, titin=titin_model, dofs=dofs,
+                          body_weight=bw).solve(l_mt, v_mt, R, M,
                                         a_emg=a_emg, emg_mask=emg_mask,
                                         a_prior=a_prior, dt=dt)
         if sol.n_failed:
@@ -236,7 +248,9 @@ class Mew:
             model=str(sub.model), model_hash=sub.model_hash, subject=sub.name,
             trial=inp.name, tier=chosen_tier.label, moment_source=moment_source.name,
             parameter_source=params.source, geometry_source=g.source,
-            emg_channels=channels, weights=w.as_dict(), solver=sol.method,
+            emg_channels=channels,
+            weights=dict(w.as_dict(), titin=(titin_model.__dict__ if titin_model else False)),
+            solver=sol.method,
             warnings=warnings)
 
         res = MuscleForceResult(

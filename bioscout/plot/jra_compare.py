@@ -121,9 +121,10 @@ def jra_compare(trial, log=print):
             if mv is not None:
                 peaks.append(f"in vivo {np.nanmax(mv[1]) / bw:.2f}")
             rows.append(dict(draw=draw, ylabel=unit, title=f"{j}_{s}   peak ({unit}): " + " · ".join(peaks)))
+    # legend: row 1 the implant, row 2 the solvers (SO first)
     h = [plt.Line2D([], [], color="0.35", ls=LS[m], lw=1.6, label=LABEL[m]) for m in METHODS if m in data]
     if meas:
-        h.append(plt.Line2D([], [], color="k", lw=2.0, label="in vivo (implant)"))
+        h = [[plt.Line2D([], [], color="k", lw=2.0, label="in vivo (implant)")], h]
     out = os.path.join(trial, jf.DIR, jf.figure("compare"))
     p = strip.figure(rows, out, legend=h)
     if log:

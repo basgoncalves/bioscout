@@ -259,6 +259,7 @@ def _is_ceinms(force_type) -> bool:
 # geometry sanity, at the moment a model is loaded
 # --------------------------------------------------------------------------- #
 _GEOMETRY_CHECKED: dict = {}
+_GEOMETRY_FOLDERS: dict = {}     # folder -> missing mesh names already reported
 
 
 def warn_if_geometry_unresolved(model_path, force=False) -> bool:
@@ -293,13 +294,21 @@ def warn_if_geometry_unresolved(model_path, force=False) -> bool:
     _GEOMETRY_CHECKED[key] = not bad
     if not bad:
         return True
-    names = ", ".join(sorted({r.name for r in bad})[:4])
+    # once per FOLDER (2026-11-25): models side by side share one Geometry folder,
+    # so the second model of a folder only gets its name added, not the whole warning
+    missing = frozenset(r.name for r in bad)
+    folder = os.path.dirname(key)
+    seen = _GEOMETRY_FOLDERS.get(folder)
+    if seen is not None and missing <= seen:
+        print(f"[geometry] {os.path.basename(key)}: same missing meshes as above")
+        return False
+    _GEOMETRY_FOLDERS[folder] = missing | (seen or frozenset())
+    names = ", ".join(sorted(missing)[:4])
     more = "" if len(bad) <= 4 else f" (+{len(bad) - 4} more)"
     print(f"[geometry] {os.path.basename(key)}: {len(bad)} of {report.n_refs} bone "
           f"meshes not found — OpenSim will open this model WITHOUT those bones: "
-          f"{names}{more}")
-    print(f"[geometry] run `bioscout model check {os.path.dirname(key)}` for the "
-          f"full report. Solving is unaffected; visual checks are not.")
+          f"{names}{more}. Solving is unaffected; visual checks are not "
+          f"(`bioscout model check {folder}` for the full report).")
     return False
 
 
@@ -3760,8 +3769,29 @@ class Analyse:
         # unset -> the model's own actuators (no file passed to SO).
         _explicit = getattr(self, 'so_actuators', None)
         from bioscout.simulate import so_actuators as _soa_p
-        _pct = _soa_p.percent_spec(_explicit)
-        if _pct is not None:
+        _pct = None if isinstance(_explicit, dict) else _soa_p.percent_spec(_explicit)
+        _spec_mode = isinstance(_explicit, dict)
+        if _spec_mode:
+            # `so_actuators: {default: 20pct, hip_flexion_r: 50, knee_angle: [10pct, -1, 1], ...}`
+            # -- built for THIS trial from the model's coordinates and its own ID.
+            _id_p = os.path.join(self.path, self.id)
+            if not os.path.isfile(_id_p):
+                self.run_id()
+            _pt0 = _pt1 = None
+            try:
+                _ikp = _u.load_any_data_file(ik_abs)
+                _pt0, _pt1 = float(_ikp['time'].iloc[0]), float(_ikp['time'].iloc[-1])
+            except Exception:
+                pass
+            _rows = _soa_p.build_from_spec(_explicit, self.model_dir, _id_p, actuators_abs, _pt0, _pt1)
+            self._log(f'[SO] actuators built for this trial from so_actuators (dict) -> '
+                      f'{actuators_abs}', terminal=True)
+            for _a, _c, _k, _kind, _x, _pk, _f, _lim in _rows:
+                self._log(f'[SO]   {_a:<26} {_f:9.2f}  ['
+                          f'{_lim[0]:g},{_lim[1]:g}]  ' +
+                          (f'{_x:g} % of peak {_pk:.1f}' if _kind == 'pct' else 'absolute') +
+                          f'  ({_k})', terminal=True)
+        elif _pct is not None:
             # `so_actuators: percent_XX` -- not a file. Reserves are sized from
             # THIS trial's own inverse dynamics (XX % of each coordinate's peak
             # |ID moment|), so two trials of one session each get the set their
@@ -3813,7 +3843,7 @@ class Analyse:
         # and the change is announced. `update_actuators=False` leaves the file
         # exactly as written (for a deliberately hand-tuned actuator set).
         _margin = 1.1
-        if update_actuators or getattr(self, 'so_residuals_from_id', False):
+        if (update_actuators or getattr(self, 'so_residuals_from_id', False)) and not _spec_mode:
             from bioscout.simulate import so_actuators as _soa
             _dst = os.path.join(self.path, self.actuators_so)
             os.makedirs(os.path.dirname(_dst), exist_ok=True)
@@ -4672,9 +4702,9 @@ class Analyse:
             forward_states=os.path.join(f, "forward_states.sto"),
             setup_jra=os.path.join(jc, "setup_JRA_CMC.xml"),
             jra=os.path.join(jc, _jrf_names.output("cmc")),
-            fig_jcf_cmc=os.path.join(jc, _jrf_names.figure("SO", "CMC")),
+            fig_jcf_cmc=os.path.join(jc, _jrf_names.figure("CMC")),
             # `simulate cmc` (no replay): CMC QC lives in cmc/ as cmc_*; the SO vs
-            # CMC contact forces only in joint_contact_forces/jra_so_vs_cmc.png
+            # CMC contact forces only in joint_contact_forces/jra_cmc.png (+ jra_compare.png)
             tracking_csv=os.path.join(*((c, "cmc_tracking.csv") if getattr(self, "_cmc_only", False)
                                         else (r, "forward_tracking.csv"))),
             fig_kinematics=os.path.join(*((c, "cmc_kinematics.png") if getattr(self, "_cmc_only", False)
@@ -4745,7 +4775,7 @@ class Analyse:
             _a = os.path.join(self.path, self.actuators_so)
             _it = getattr(self, 'so_actuators', None)
             actuators = (_a if os.path.isfile(_a) else
-                         _it if _it and os.path.isfile(_it) else None)
+                         _it if isinstance(_it, str) and os.path.isfile(_it) else None)
         _model_run, _fs, _ = _soa.plan(model, actuators)
         # CMC with muscles only cannot balance the pelvis (6 unactuated DOFs)
         # and fails at the first step with "Infeasible problem" -- say why now.
@@ -4835,11 +4865,12 @@ class Analyse:
                     self._log(f'      [FORWARD] JRA on CMC failed: {e}', terminal=True)
             if os.path.isfile(P["jra"]):
                 try:
-                    self.plot_jra_comparison(compare=P["jra"], labels=("SO", "CMC"),
+                    # jra_cmc.png (+ jra_compare.png with every solver); no pairwise SO-vs-CMC figure
+                    self.plot_jra_comparison(so_only=True, primary=P["jra"], labels=("CMC", ""),
                                              save_path=P["fig_jcf_cmc"],
-                                             title="Joint contact forces: SO vs CMC")
+                                             title="Joint contact forces: CMC")
                 except Exception as e:
-                    self._log(f'      [FORWARD] jrf_so_vs_cmc.png failed: {e}', terminal=True)
+                    self._log(f'      [FORWARD] jra_cmc.png failed: {e}', terminal=True)
                 try:
                     self.plot_jcf_coverage(labels=("CMC",))
                 except Exception as e:
@@ -4852,7 +4883,7 @@ class Analyse:
         if plots:
             _figs = [("kinematics", lambda: self.plot_forward_kinematics(kinematics)),
                      ("muscle_forces", self.plot_forward_muscle_forces)]
-            if replay:                      # cmc stage: already jrf_so_vs_cmc.png
+            if replay:                      # cmc stage: already jra_cmc.png
                 _figs.append(("jcf", self.plot_forward_jcf))
             for _name, _fn in _figs:
                 try:
@@ -5288,9 +5319,11 @@ class Analyse:
         except Exception as e:
             self._log(f'[Error] during Joint Reaction Analysis CEINMS: {e}')
 
-        # Both JRAs now exist -> build the SO-vs-CEINMS comparison figure.
+        # jra_ceinms.png; the solvers side by side are in jra_compare.png (drawn with it)
         try:
-            self.plot_jra_comparison()
+            self.plot_jra_comparison(so_only=True, primary=self.jra_ceinms, labels=("CEINMS", ""),
+                                     save_name=_jrf_names.figure("CEINMS"),
+                                     title="Joint Reaction (Contact) Forces: CEINMS")
         except Exception as e:
             self._log(f'[Warning] JRA comparison figure failed: {e}')
 
@@ -5373,7 +5406,7 @@ class Analyse:
         + reserves) plus one term per muscle group. See
         ``bioscout.core.jcf_contributions`` and docs/JCF_CONTRIBUTIONS.md.
 
-        forces_type: 'so' | 'ceinms' | 'cmc' | 'both' (= so + ceinms).
+        forces_type: 'so' | 'ceinms' | 'cmc' | 'mew' | 'mew_<name>' | 'both' (= so + ceinms).
         groups: {source name: [muscle columns]} to decompose by; default
         settings.BatchSettings.MUSCLE_GROUPS (+ jcf_contributions.EXTRA_GROUPS).
         Writes joint_contact_forces/contributions/<type>.sto (closure check
@@ -5419,6 +5452,10 @@ class Analyse:
             elif t == "cmc":
                 _fp = self.forward_paths()
                 forces = _fp["cmc_force_rs"] if os.path.isfile(_fp["cmc_force_rs"]) else _fp["cmc_force"]
+            elif t.startswith("mew"):
+                # mew (and its variants mew_<name>): the balanced JointReaction input
+                # it already wrote (muscles + SO residual/reserve/GRF columns)
+                forces = os.path.join(self.path, "muscle_forces", t, "JRA_forces.sto")
             else:
                 forces = self.jra_forces
             if not forces or not os.path.exists(forces):
@@ -5479,6 +5516,22 @@ class Analyse:
                     except Exception as e:
                         self._log(f'[Warning] reserve split of the JCF contributions ({t}) failed: {e}',
                                   terminal=True)
+                    # the model's passive Ligaments out of the baseline, + their moments (2026-11-25)
+                    try:
+                        _df = _jc.split_ligaments(
+                            model_path=self.model_dir, ik_file=_ik, grf_xml=self.setup_grf,
+                            forces_file=forces, out_dir=work, jra_columns=jcols,
+                            setup_template=os.path.join(self.setup_dir, "setup_JRA.xml"),
+                            log=lambda m: self._log(m, terminal=True))
+                        if _df is not None:
+                            df = _df
+                            _trial_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sto_out))))
+                            _jc.ligament_moments(self.model_dir, _ik,
+                                                 os.path.join(_trial_dir, "muscle_analysis", "_LigamentMoments.sto"),
+                                                 log=lambda m: self._log(m, terminal=True))
+                    except Exception as e:
+                        self._log(f'[Warning] ligament split of the JCF contributions ({t}) failed: {e}',
+                                  terminal=True)
                     _jc.write_contributions_sto(df, sto_out, body_weight=bw, closure=closure)
                 except Exception as e:
                     self._log(f'[Error] during JCF contributions ({t}): {e} '
@@ -5506,7 +5559,8 @@ class Analyse:
         """SO vs CEINMS joint reaction (contact) forces for the joints in
         settings.BatchSettings.JRA_COLUMNS, in the vertical task layout (poses +
         vGRF on top), one row per joint with its |resultant| per leg. Saved into
-        joint_contact_forces/ as ``jra_so.png`` / ``jra_so_vs_ceinms.png``.
+        joint_contact_forces/ as ``jra_<method>.png`` (the solvers side by side:
+        jra_compare.png, drawn after every call).
 
         so_only=True ignores any CEINMS output and produces an SO-only figure
         (used right after run_jra so a JCF plot exists even when CEINMS has not

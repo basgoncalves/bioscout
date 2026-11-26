@@ -10,7 +10,7 @@ For a trial folder <trial> (3_iterations/<it>/<trial>) and its Moco results in <
     joint_contact_forces/jra_moco.sto       joint reaction loads
     joint_contact_forces/contributions/moco.sto/.png   muscle-group contributions (as for SO)
     joint_contact_forces/jra_moco.png       |JCF| per joint (BW), right + left, in vivo when available
-    joint_contact_forces/jra_so_vs_moco.png SO solid vs Moco dashed
+    joint_contact_forces/jra_compare.png    every solver's JCF (bioscout.plot.jra_compare)
 """
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def _analyse(trial: Path):
 
 def plot_jra(trial: str, side: str = None, mass: float = None, log=print) -> List[str]:
     """joint_contact_forces/jra_moco.png (right + left, in vivo when the trial has it)
-    and jra_so_vs_moco.png (SO solid, Moco dashed) -- the same figure code as
+    (+ jra_compare.png, every solver) -- the same figure code as
     jra_so.png (Analyse.plot_jra_comparison).
 
     Moco solves ONE leg's muscles (cfg.side); the other leg's muscles are zero in
@@ -168,13 +168,6 @@ def plot_jra(trial: str, side: str = None, mass: float = None, log=print) -> Lis
         title="Joint Reaction (Contact) Forces: Moco")
     if p:
         out.append(p[0])
-    if (jd / _jrf.output("so")).exists():
-        p = a.plot_jra_comparison(
-            compare=str(f), labels=("SO", "Moco"),
-            save_path=str(jd / _jrf.figure("SO", "moco")),
-            title="Joint Reaction (Contact) Forces: SO vs Moco")
-        if p:
-            out.append(p[0])
     for x in out:
         log(f"[Moco] figure -> {x}")
     return out
@@ -212,6 +205,15 @@ def contributions(cfg, trial: str, mass: float, log=print, n_jobs=None) -> Optio
             df = _df
     except Exception as e:                                   # noqa: BLE001
         log(f"[Moco] [Warning] reserve split of the contributions failed: {e}")
+    try:
+        _df = _jc.split_ligaments(model_path=model, ik_file=str(ik), grf_xml=cfg.grf_file,
+                                  forces_file=str(forces), out_dir=str(work), jra_columns=jcols,
+                                  setup_template=str(setup), log=log, force_set=fs)
+        if _df is not None:
+            df = _df
+            _jc.ligament_moments(model, str(ik), str(Path(trial) / "muscle_analysis" / "_LigamentMoments.sto"), log=log)
+    except Exception as e:                                   # noqa: BLE001
+        log(f"[Moco] [Warning] ligament split of the contributions failed: {e}")
     bw = 9.81 * mass
     _jc.write_contributions_sto(df, sto, body_weight=bw, closure=closure)
     shutil.rmtree(work, ignore_errors=True)

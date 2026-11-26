@@ -277,7 +277,8 @@ def _run(cfg: MocoConfig, replace: bool = True, verbose: bool = True) -> Dict[st
     files["solution"] = os.path.join(out, "moco_solution.sto")
     sol.write(files["solution"])
     # tendon forces + activations of the solved leg, reserve forces
-    tab = study.analyze(sol, osim.StdVectorString([".*\\|tendon_force", ".*\\|activation"]))
+    tab = study.analyze(sol, osim.StdVectorString([".*\\|tendon_force", ".*\\|activation",
+                                                   ".*\\|passive_fiber_force"]))
     labs = list(tab.getColumnLabels())
     tt = np.array(tab.getIndependentColumn())
     M = tab.getMatrix().to_numpy()
@@ -295,6 +296,16 @@ def _run(cfg: MocoConfig, replace: bool = True, verbose: bool = True) -> Dict[st
     files["activation"] = write_sto(os.path.join(out, "moco_activation.sto"), tt, mus, A, "moco_activation")
     files["force"] = write_sto(os.path.join(out, "moco_force.sto"), tt, mus + rnames, np.column_stack([F, R_]),
                                "moco_force")
+    # passive fibre force of each muscle (N): what the solve actually used -- all zero unless --passive
+    # (ModOpIgnorePassiveFiberForcesDGF); the summary page draws it next to the total force
+    try:
+        Pp = np.column_stack([M[:, labs.index(f"/forceset/{m}|passive_fiber_force")] for m in mus])
+        if not cfg.passive:
+            Pp = np.zeros_like(Pp)
+        files["force_passive"] = write_sto(os.path.join(out, "moco_force_passive.sto"), tt, mus, Pp,
+                                           "moco_force_passive")
+    except Exception:                                            # noqa: BLE001
+        pass
     br = {}
     try:
         for i in range(problem.createRep().getNumGoals() if False else 0):

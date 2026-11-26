@@ -14,9 +14,9 @@ How it runs:
   * A command tells it what it is doing through ``~/.bioscout/live.json``
     (trials of the run + the trial / step running now): :func:`begin`,
     :func:`step`. The page follows the running trial (untick "follow" to stay).
-  * The page's JavaScript is bioscout_web's own (served from its folder), so
-    both show exactly the same figures. Without a bioscout_web folder the live
-    page is skipped with one line saying so.
+  * The page's JavaScript is bioscout/plot/summary_web/summaryhtml.js -- the one
+    copy, also used by summary.html and (via jsDelivr) by bioscout_web -- so all
+    three show exactly the same figures. No bioscout_web folder is needed.
 
 Off: ``live_results: false`` in ``bioscout -settings`` (or BIOSCOUT_LIVE=0).
 bioscout_web folder: ``web_dir`` (BIOSCOUT_WEB_DIR); empty = ../bioscout_web
@@ -43,6 +43,8 @@ from urllib.request import urlopen
 PORT = int(os.environ.get("BIOSCOUT_LIVE_PORT", 8790))
 URL = f"http://127.0.0.1:{PORT}/"
 IDLE_S = 2 * 3600
+SUMMARY_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "summary_web")
+SUMMARY = "summary_live.html"  # no longer written (2026-11-25); <trial>/summary.html (plot/trial_summary.py) is the only saved page
 _STATE_LOCK = threading.Lock()
 _opened = False
 
@@ -105,6 +107,29 @@ def stop():
         if not _alive():
             return True
         time.sleep(0.15)
+    # a server too old to have /shutdown: end the process listening on the port
+    try:
+        pids = set()
+        if os.name == "nt":
+            out = subprocess.run(["netstat", "-ano", "-p", "tcp"], capture_output=True, text=True).stdout
+            for ln in out.splitlines():
+                f = ln.split()
+                if len(f) >= 5 and f[1].endswith(f":{PORT}") and f[3].upper() == "LISTENING":
+                    pids.add(f[4])
+            for pid in pids:
+                subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+        else:
+            out = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+            for pid in out.split():
+                subprocess.run(["kill", pid], capture_output=True)
+    except Exception:                                            # noqa: BLE001
+        pass
+    for _ in range(20):
+        if not _alive():
+            return True
+        time.sleep(0.15)
+    _to_terminal(f"[live] an older live server is still running on port {PORT}; close it "
+                 f"(netstat -ano | grep {PORT} -> taskkill //PID <pid> //F)")
     return False
 
 
@@ -133,6 +158,25 @@ def _spawn():
     return False
 
 
+def _to_terminal(msg):
+    """Print to the real terminal while the run log has stdout (2026-11-26).
+
+    sys.__stdout__ is the original console stream: with hide_opensim_output (fd 1 and 2
+    redirected into the log) writing to it on Windows raised "[WinError 6] The handle is
+    invalid" on every call. bioscout keeps a working handle to the terminal for exactly this
+    (utils.shared.console_stream); anything that still fails goes to the log instead."""
+    try:
+        from bioscout.utils.shared import console_stream
+        print(msg, file=console_stream(), flush=True)
+        return
+    except Exception:                                            # noqa: BLE001
+        pass
+    try:
+        print(msg, flush=True)
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
 def begin(trial_paths, label="", verbose=False):
     """A command starts: register its trials, make sure the server runs, open the
     page unless one is already open. Never raises; returns the URL or None."""
@@ -140,12 +184,6 @@ def begin(trial_paths, label="", verbose=False):
     if not enabled():
         return None
     try:
-        if not web_dir():
-            if not _opened:
-                print("[live] no bioscout_web folder found (set web_dir in `bioscout -settings`) "
-                      "-- live results page skipped")
-                _opened = True
-            return None
         trials = [os.path.abspath(t) for t in trial_paths if t]
         with _STATE_LOCK:
             s = _read_state()
@@ -157,19 +195,17 @@ def begin(trial_paths, label="", verbose=False):
             stop()
             h = None
         if verbose:
-            print(f"[live] web_dir {web_dir()}; state {state_path()}; server "
+            print(f"[live] page code {SUMMARY_WEB}; state {state_path()}; server "
                   f"{'running' if h else 'not running -> starting it'}", flush=True)
         if not h and not _spawn():
             print("[live] could not start the live results server")
             return None
         h = _alive() or {}
         _vscode = os.environ.get("TERM_PROGRAM", "").lower() == "vscode"
-        _con = getattr(sys, "__stdout__", None) or sys.stdout     # the terminal, even while the run log captures stdout
-        if verbose or (not _opened and time.time() - float(h.get("last_poll", 0)) > 8):
+        if verbose or not _opened:              # once per command, even when a page is already open
             # only the link, no browser popping up; in VS Code's terminal the link also opens in its integrated browser on Ctrl+click
             # (workbench.browser.openLocalhostLinks, on by default)
-            print(f"[live] live results: {URL}" + ("   (Ctrl+click: VS Code tab)" if _vscode else ""),
-                  file=_con, flush=True)
+            _to_terminal(f"[live] live results: {URL}" + ("   (Ctrl+click: VS Code tab)" if _vscode else ""))
         _opened = True
         return URL
     except Exception as e:                                       # noqa: BLE001
@@ -236,7 +272,8 @@ def _moments_contrib(trial, method, force_file):
     idm, _ = read_sto(idf)
     fr = read_sto(force_file)[0] if force_file and os.path.isfile(force_file) else None
     tb, cols = None, {}
-    for q in [f"{d}_{s}" for d in ("hip_flexion", "knee_angle", "ankle_angle") for s in "rl"]:
+    for q in [f"{d}_{s}" for d in ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle",
+                                   "ankle_angle", "subtalar_angle") for s in "rl"]:
         p = mf.pick(os.path.join(trial, mf.moments(method, q)))
         if not os.path.isfile(p) or f"{q}_moment" not in idm.columns:
             continue
@@ -295,11 +332,12 @@ def collect(trial):
         "ik_marker_errors_all.sto": os.path.join(eb, "_ik_marker_errors_all.sto"),
         "grf.mot": os.path.join(ex, "grf.mot"),
         "emg.mot": os.path.join(ex, "emg.mot"),
+        "invivo_jcf.mot": os.path.join(ex, "invivo_jcf.mot"),   # instrumented implant (Charite, OrthoLoad)
         "_MuscleAnalysis_NormalizedFiberLength.sto": os.path.join(trial, "muscle_analysis",
                                                                   "_MuscleAnalysis_NormalizedFiberLength.sto"),
     }
     for f in glob.glob(os.path.join(trial, "muscle_analysis", "_MuscleAnalysis_MomentArm_*.sto")):
-        if re.search(r"MomentArm_(hip_flexion|knee_angle|ankle_angle)_[rl]\.sto$", f):
+        if re.search(r"MomentArm_(hip_flexion|hip_adduction|hip_rotation|knee_angle|ankle_angle|subtalar_angle)_[rl]\.sto$", f):
             src[os.path.basename(f)] = f
     so = mf.pick(os.path.join(trial, mf.method_dir("so")))
     ce = mf.pick(os.path.join(trial, mf.method_dir("ceinms")))
@@ -329,6 +367,12 @@ def collect(trial):
         src[f"jra_{m}.sto"] = (os.path.join(mw, "JRA_ReactionLoads.sto") if m == "mew"
                                else jf.pick(os.path.join(J, jf.output(m))))
         src[f"jra_{m}_contrib.sto"] = jf.pick(os.path.join(J, jf.contributions(m, "sto")))
+    src["_LigamentMoments.sto"] = os.path.join(trial, "muscle_analysis", "_LigamentMoments.sto")   # model Ligaments (N m)
+    src["_LigamentForces.sto"] = os.path.join(trial, "muscle_analysis", "_LigamentForces.sto")     # per ligament: N, strain %
+    # passive fibre force (N) as the solver itself computed it -- SO has none (no passive in OpenSim SO)
+    src["CEINMS_forces_passive.sto"] = ce_exe and os.path.join(ce_exe, "MuscleForcesPassive.sto")
+    src["MEW_forces_passive.sto"] = os.path.join(mw, "MuscleForcesPassive.sto")
+    src["MOCO_forces_passive.sto"] = os.path.join(mo, "moco_force_passive.sto")
     present = {k: v for k, v in src.items() if v and os.path.isfile(v)}
     mom_files = [f for d in (so, ce, mo, mw, cm) for f in glob.glob(os.path.join(d, "_MuscleMoments_*.sto"))]
     stamp = max([os.path.getmtime(v) for v in present.values()] +
@@ -341,8 +385,10 @@ def collect(trial):
             else:
                 with open(v, encoding="utf-8", errors="replace") as fh:
                     files[k] = fh.read()
-        except Exception:                                        # noqa: BLE001
-            pass
+        except Exception as e:                                   # noqa: BLE001
+            # say so: a silently dropped contributions file left the summary pages'
+            # contribution panels empty (2026-11-25, missing scipy in that environment)
+            print(f"  [summary] {os.path.basename(trial)}: {k} skipped ({type(e).__name__}: {e})")
     try:
         mc = _moments_contrib(trial, "so", present.get("SO_StaticOptimization_force.sto"))
         if mc:
@@ -375,7 +421,7 @@ select{font:inherit;background:#1c1d21;color:inherit;border:1px solid #33343a;bo
 <label><input type="checkbox" id="follow" checked> follow the running trial</label><span class="sub" id="st"></span></div>
 <iframe id="f"></iframe>
 <script type="module">
-import { summaryData, summaryHtml, plotlyInline } from "/web/src/summaryhtml.js";
+import { summaryData, summaryHtml, plotlyInline } from "/bs/summaryhtml.js";
 const sel = document.getElementById("trial"), fol = document.getElementById("follow"),
       st = document.getElementById("st"), fr = document.getElementById("f");
 const plotly = await plotlyInline();
@@ -397,11 +443,14 @@ async function tick() {
     try {
       const d = await (await fetch(`/data?trial=${encodeURIComponent(want)}&since=${want === shown ? stamp : 0}`)).json();
       if (!d.unchanged) {
-        const D = summaryData(d.files || {}, { mass: d.mass, emgMap: d.emgMap });
+        const D = summaryData(d.files || {}, { mass: d.mass, emgMap: d.emgMap, measuredSide: d.side });
         if (!D) wait(`${d.title || want}: no inverse kinematics yet -- the page fills in as the steps finish.`);
         else if (want !== shown || !page) { fr.srcdoc = summaryHtml(D, { title: d.title, side: d.side, plotly }); page = true; }
         else fr.contentWindow && fr.contentWindow.postMessage({ type: "bioscout-summary", D, title: d.title }, "*");
         shown = want; stamp = d.stamp;
+        // keep <trial>/summary.html (self-contained, Plotly inline) in step with what is shown
+        if (D) fetch(`/save?trial=${encodeURIComponent(want)}`, { method: "POST",
+          body: summaryHtml(D, { title: d.title, side: d.side, plotly }) }).catch(() => {});
       }
     } catch (e) { st.textContent = "could not read " + want + ": " + e; }
   } else wait("waiting for a bioscout command ...");
@@ -425,6 +474,23 @@ class _H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(b)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        S = self.server
+        if u.path != "/save":
+            return self._send(404, b"", "text/plain")
+        p = S.paths.get((parse_qs(u.query).get("trial") or [""])[0])
+        if not p or not os.path.isdir(p):
+            return self._send(404, json.dumps({"error": "unknown trial"}))
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if 0 < n < 200_000_000 else b""
+        if not body.lstrip().lower().startswith(b"<!doctype html"):
+            return self._send(400, json.dumps({"error": "not a page"}))
+        # No copy in the trial folder any more (2026-11-25): <trial>/summary.html (plot/trial_summary.py)
+        # is the one saved page; a second summary_live.html there was confusing. Accepted and dropped,
+        # so older open pages that still POST here don't error.
+        return self._send(200, json.dumps({"ok": True, "path": os.path.join(p, "summary.html")}))
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -460,9 +526,9 @@ class _H(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(fresh))
             except Exception as e:                               # noqa: BLE001
                 return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}))
-        if u.path.startswith("/web/"):
-            root = S.web
-            f = os.path.normpath(os.path.join(root, u.path[len("/web/"):]))
+        if u.path.startswith("/bs/"):
+            root = SUMMARY_WEB
+            f = os.path.normpath(os.path.join(root, u.path[len("/bs/"):]))
             if not f.startswith(root) or not os.path.isfile(f):
                 return self._send(404, b"", "text/plain")
             ctype = ("text/javascript" if f.endswith((".js", ".mjs")) else
@@ -489,10 +555,7 @@ class _H(BaseHTTPRequestHandler):
 
 
 def serve():
-    web = web_dir()
-    if not web:
-        print("[live] no bioscout_web folder (web_dir / BIOSCOUT_WEB_DIR)")
-        return 1
+    web = SUMMARY_WEB
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), _H)
     httpd.web, httpd.paths, httpd.cache = web, {}, {}
     httpd.last_poll, httpd.started, httpd.code = 0.0, time.time(), _code_stamp()

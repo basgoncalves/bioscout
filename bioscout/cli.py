@@ -131,7 +131,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default folder: BIOSCOUT_WEB_DIR, else C:/Git/bioscout_web)")
     w.add_argument("--port", type=int, default=8765, help="with --local (default 8765)")
     st = sub.add_parser("settings", help="this computer's bioscout settings "
-                                          "(~/.bioscout/settings.yaml): logs, terminal output, MA method ...")
+                                          "(~/.bioscout/settings.yaml): logs, terminal output, MA method ... "
+                                          "`settings show`, `settings set NAME VALUE`, `settings get NAME`, `settings reset [NAME]`")
     st.add_argument("--show", action="store_true", help="print the values in effect")
     st.add_argument("--reset", action="store_true", help="rewrite the file with the defaults")
 
@@ -276,7 +277,13 @@ def build_parser() -> argparse.ArgumentParser:
     _simulate_action("forward", "forward simulation: CMC tracking -> open-loop ForwardTool "
                                 "replay + JRA on CMC forces -> <trial>/forward_simulation/ "
                                 "(uses the RRA result when present)")
-    _simulate_action("mew", "mew (Python muscle solver) -> joint reaction, into <trial>/muscle_forces/mew/")
+    _mew_p = _simulate_action("mew", "mew (Python muscle solver) -> joint reaction, into <trial>/muscle_forces/mew/")
+    _mew_p.add_argument("--titin", action="store_true",
+        help="activation-dependent titin (WLC, Tiessen et al. 2026)")
+    _mew_p.add_argument("--jcf-weight", type=float, default=None, metavar="Z",
+        help="also minimise per-joint crossing muscle force in BW (try 1)")
+    _mew_p.add_argument("--out-name", default=None, metavar="NAME",
+        help="write to <trial>/muscle_forces/mew_NAME/ (keeps variants side by side)")
     _simulate_action("febio", "FEBio knee contact (TKA insert pressure / stress / strain) at "
                               "stance instants -> <trial>/febio/ (session.yaml febio: block)").add_argument(
         "--instants", metavar="A,B",
@@ -513,6 +520,16 @@ def build_parser() -> argparse.ArgumentParser:
                          help="manuscript-style figures comparing iterations "
                               "-> 4_outputs/<it1>_vs_<it2>")
     pms.add_argument("model_summary_args", nargs=_ap.REMAINDER)
+
+    pts = pls.add_parser("trial_summary", add_help=False,
+                         help="<trial>/summary.html for a trial folder (or every trial "
+                              "under an iteration / session folder)")
+    pts.add_argument("trial_summary_args", nargs=_ap.REMAINDER)
+
+    pss = pls.add_parser("session_summary", add_help=False,
+                         help="<session>/summary.html: every iteration x trial on one page "
+                              "(overlay / mean +/- SD / difference)")
+    pss.add_argument("session_summary_args", nargs=_ap.REMAINDER)
 
     pf = pls.add_parser("figures", help="draw catalogue figures by key (the default)")
     pf.add_argument("keys", nargs="*", metavar="KEY",
@@ -1019,6 +1036,10 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
         else:
             _extra = ({"cmc_duration": ns.duration}
                       if a == "cmc" and getattr(ns, "duration", None) else {})
+            if a == "mew":
+                _mo = {"titin": bool(ns.titin), "jcf_weight": ns.jcf_weight,
+                       "out_name": ns.out_name}
+                _extra["mew_opts"] = {k: v for k, v in _mo.items() if v not in (None, False)}
             results = s.run(iterations=iterations, trials=trials,
                             replace=bool(ns.replace), **{stage_kwarg: True}, **_extra)
         # one line per iteration: what ran, what was skipped, ok or not --
@@ -1078,8 +1099,8 @@ def _open_file(paths) -> int:
 _SIM_STAGES = ("scale", "emg", "exbiomec", "ma", "so", "rra", "cmc", "forward", "mew",
                "febio", "figures", "ceinms", "moco")
 #: options that take a value, and the stages that accept each stage-specific one
-_SIM_VALUE_OPTS = {"--iteration", "--trial", "--duration", "--instants", "--side", "--mesh"}
-_SIM_ONLY = {"--calibrate": ("ceinms",), "--duration": ("cmc",), "--instants": ("febio",),
+_SIM_VALUE_OPTS = {"--iteration", "--trial", "--duration", "--instants", "--side", "--mesh", "--by"}
+_SIM_ONLY = {"--by": (), "--calibrate": ("ceinms",), "--duration": ("cmc",), "--instants": ("febio",),
              "--bones": ("febio",), "--side": ("moco",), "--mesh": ("moco",)}
 
 
@@ -1117,18 +1138,52 @@ def _simulate_chain(session, rest):
             out += [k] + ([v] if v is not None else [])
         return out
 
-    for n, st in enumerate(stages, 1):
-        print(f"\n[simulate] ===== stage {n}/{len(stages)}: {st} =====", flush=True)
-        if st == "moco":
-            code = _simulate_moco_trials(session, dict(opts))
+    o = dict(opts)
+    by = (o.get("--by") or os.environ.get("BIOSCOUT_RUN_ORDER") or "stage").strip().lower()
+    if by not in ("stage", "iteration"):
+        print(f"[simulate] --by {by!r}: use 'stage' or 'iteration'")
+        return 2
+    if by == "iteration":                 # one iteration through every stage, then the next
+        if o.get("--iteration"):
+            its = [x.strip() for x in o["--iteration"].split(",") if x.strip()]
         else:
-            kind, code = route(["simulate", st, session] + opts_for(st))
+            from bioscout.session.recording import Session
+            its = list(Session(session).iterations)
+        plan = [(it, st) for it in its for st in stages]
+    else:                                 # each stage for every iteration, then the next stage
+        plan = [(None, st) for st in stages]
+
+    def with_it(argv, it):
+        if it is None:
+            return argv
+        out, skip = [], False
+        for a in argv:
+            if skip:
+                skip = False
+                continue
+            if a == "--iteration":
+                skip = True
+                continue
+            out.append(a)
+        return out + ["--iteration", it]
+
+    for n, (it, st) in enumerate(plan, 1):
+        print(f"\n[simulate] ===== {n}/{len(plan)}: {st}" + (f"  [{it}]" if it else "") + " =====",
+              flush=True)
+        if st == "moco":
+            oo = dict(o)
+            if it:
+                oo["--iteration"] = it
+            code = _simulate_moco_trials(session, oo)
+        else:
+            kind, code = route(with_it(["simulate", st, session] + opts_for(st), it))
             code = code if kind == "exit" else 0
         if code:
-            print(f"[simulate] stage {st!r} failed (exit {code}) -- stopping; "
-                  f"not run: {', '.join(stages[n:]) or '-'}")
+            left = [f"{s2}" + (f"[{i2}]" if i2 else "") for i2, s2 in plan[n:]]
+            print(f"[simulate] {st!r}{' [' + it + ']' if it else ''} failed (exit {code}) -- stopping; "
+                  f"not run: {', '.join(left) or '-'}")
             return code
-    print(f"[simulate] all {len(stages)} stage(s) done: {' -> '.join(stages)}")
+    print(f"[simulate] all done ({by} order): {' -> '.join(stages)}")
     return 0
 
 
@@ -1230,6 +1285,20 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
     # `plot kinematics SESSION`: joint angles and IK marker errors compared
     # across iterations, into <session>/4_outputs/kinematics (as `plot collings`
     # does for muscle rankings). Own parser, same reason as `plot jcf`.
+    if argv[:2] in (["plot", "trial_summary"], ["plot", "trial-summary"]):
+        from bioscout.plot.trial_summary import main as _tsum
+        return ("exit", _tsum(argv[2:]) or 0)
+
+    # `simulate ceinms_emg SESSION --iteration IT`: drop bad EMG channels (emg_quality.csv) from the
+    # iteration's CEINMS excitation generator
+    if argv[:2] in (["simulate", "ceinms_emg"], ["simulate", "ceinms-emg"]):
+        from bioscout.emg.ceinms_quality import main as _cemg
+        return ("exit", _cemg(argv[2:]) or 0)
+
+    if argv[:2] in (["plot", "session_summary"], ["plot", "session-summary"]):
+        from bioscout.plot.session_summary import main as _ssum
+        return ("exit", _ssum(argv[2:]) or 0)
+
     if argv[:2] == ["plot", "kinematics"]:
         from bioscout.plot.kinematics import main as _kin
         return ("exit", _kin(argv[2:]) or 0)
@@ -1251,7 +1320,9 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
             pass
         elif not rest or rest[0] not in ("figures", "summary", "collings", "jcf",
                                          "jcf_coverage", "jcf-coverage",
-                                         "kinematics", "model_summary"):
+                                         "kinematics", "model_summary",
+                                         "trial_summary", "trial-summary",
+                                         "session_summary", "session-summary"):
             argv = ["plot", "figures"] + rest
 
     # `bioscout help [VERB]` == `bioscout [VERB] --help`

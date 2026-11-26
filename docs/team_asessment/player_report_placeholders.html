@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>BioScout Player Report – {{name}}</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mut:#6b7684;--acc:#0b6e99;--g:#2e9e5b;--a:#e0a100;--r:#d0443e;--line:#e3e7ec}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--acc);color:#fff;padding:18px 28px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85}
+main{max-width:1100px;margin:auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:10px}.kpi b{font-size:22px;display:block}.kpi span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}.g{background:var(--g)}.a{background:var(--a)}.r{background:var(--r)}
+.tag{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line);color:var(--mut)}
+.bar{height:8px;background:var(--line);border-radius:4px;position:relative}.bar i{position:absolute;top:-3px;width:3px;height:14px;background:var(--ink)}
+footer{color:var(--mut);font-size:12px;padding:10px 28px 30px;max-width:1100px;margin:auto}
+@media print{body{background:#fff}.card{break-inside:avoid}}
+</style></head><body>
+<header><h1>{{name}} <span style="font-weight:400">#{{number}} · {{position}}</span></h1>
+<p>{{team_name}} · {{test_date}} · dominant leg {{dom_leg}} · {{height_cm}} cm · {{mass_kg}} kg</p></header>
+<main>
+<section class="card"><h2>Your summary</h2><div class="grid">
+<div class="kpi"><b>{{cmj}} cm</b><span>CMJ · team percentile {{p_cmj}} · {{d_cmj}} vs last</span></div>
+<div class="kpi"><b>{{rsi}}</b><span>Reactive strength (RSI) · P{{p_rsi}}</span></div>
+<div class="kpi"><b>{{sprint10}} s</b><span>10 m sprint · P{{p_sprint}}</span></div>
+<div class="kpi"><b>{{cod}} s</b><span>Change of direction · P{{p_cod}}</span></div>
+<div class="kpi"><b>{{squeeze}} N/kg</b><span>Adductor squeeze · {{d_squeeze}} vs baseline</span></div>
+<div class="kpi"><b><span class="dot {{overall_flag}}"></span> {{overall_text}}</b><span>Overall status</span></div>
+</div></section>
+
+<section class="card"><h2>Where you sit in the team</h2>
+<p style="color:var(--mut)">Bar = team range, mark = you.</p>
+<table><tbody>
+<!-- {{#metrics}} -->
+<tr><td style="width:30%">{{label}}</td><td style="width:15%">{{value}} {{unit}}</td>
+<td><div class="bar"><i style="left:{{pct}}%"></i></div></td><td><span class="dot {{flag}}"></span></td></tr>
+<!-- {{/metrics}} -->
+</tbody></table></section>
+
+<section class="card"><h2>Left vs right</h2>
+<table><thead><tr><th>Test</th><th>Left</th><th>Right</th><th>Asymmetry</th><th></th></tr></thead><tbody>
+<tr><td>Single-leg CMJ (cm)</td><td>{{slcmj_L}}</td><td>{{slcmj_R}}</td><td>{{asym_slcmj}}%</td><td><span class="dot {{f_slcmj}}"></span></td></tr>
+<tr><td>Hip adduction (N·m/kg)</td><td>{{add_L}}</td><td>{{add_R}}</td><td>{{asym_add}}%</td><td><span class="dot {{f_add}}"></span></td></tr>
+<tr><td>Hip abduction (N·m/kg)</td><td>{{abd_L}}</td><td>{{abd_R}}</td><td>{{asym_abd}}%</td><td><span class="dot {{f_abd}}"></span></td></tr>
+<tr><td>Knee flexors (N·m/kg)</td><td>{{kf_L}}</td><td>{{kf_R}}</td><td>{{asym_kf}}%</td><td><span class="dot {{f_kf}}"></span></td></tr>
+<tr><td>Single-leg squat knee angle (°)</td><td>{{fppa_L}}</td><td>{{fppa_R}}</td><td>{{asym_fppa}}</td><td><span class="dot {{f_fppa}}"></span></td></tr>
+<tr><td>Landing knee flexion (°)</td><td>{{land_L}}</td><td>{{land_R}}</td><td>{{asym_land}}%</td><td><span class="dot {{f_land}}"></span></td></tr>
+</tbody></table></section>
+
+<section class="card"><h2>Movement snapshots</h2>
+<div class="grid">{{img_squat}}{{img_slsquat}}{{img_landing}}{{img_cod}}</div>
+<p style="color:var(--mut)">Stick-figure frames from BioScout at the key moment of each task (no video shown unless agreed).</p></section>
+
+<section class="card"><h2>Load estimates <span class="tag">E</span></h2>
+<table><tbody>
+<tr><td>Peak hip contact force, running</td><td>{{hcf_run}} BW</td><td>team {{team_hcf_run}}</td></tr>
+<tr><td>Peak knee extensor moment, drop jump</td><td>{{kem_dj}} N·m/kg</td><td>team {{team_kem_dj}}</td></tr>
+<tr><td>Peak vertical GRF, landing</td><td>{{grf_land}} BW</td><td>team {{team_grf_land}}</td></tr>
+</tbody></table>
+<p style="color:var(--mut)">Model estimates from video; use for trends, not diagnosis.</p></section>
+
+<section class="card"><h2>Your progress</h2>{{svg_trend_player}}</section>
+
+<section class="card"><h2>Focus for the next block</h2><ol>
+<li>{{action_1}}</li><li>{{action_2}}</li><li>{{action_3}}</li></ol>
+<p style="color:var(--mut)">Next test: {{next_test_date}}</p></section>
+</main>
+<footer>BioScout · University of Vienna. Your data are pseudonymised and only shared with your staff. Questions: {{contact}}</footer>
+</body></html>

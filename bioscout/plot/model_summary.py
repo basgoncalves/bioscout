@@ -47,22 +47,15 @@ from .collings import find_iterations, find_trials
 N_PTS = 101
 JOINTS = ("hip", "knee", "ankle")
 COORDS = {"hip": "hip_flexion", "knee": "knee_angle", "ankle": "ankle_angle"}
+# fig8: every DoF SO writes _MuscleMoments_<coord>_<side>.sto for (rows of the figure)
+MOMENT_COORDS = ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle")
 JRA_BODY = {"hip": "hip_{s}_on_femur_{s}_in_femur_{s}",
             "knee": "tibial_plat_weld_{s}_on_tibia_{s}_in_tibia_{s}",
             "ankle": "ankle_{s}_on_talus_{s}_in_talus_{s}"}
 # muscle -> group for the moment stack (prefix match on the muscle name)
-MUSCLE_GROUPS = {
-    "Adductors": ["addbrev", "addlong", "addmag", "grac", "pect"],
-    "Gluteus maximus": ["glmax"], "Gluteus med+min": ["glmed", "glmin"],
-    "Hamstrings": ["bflh", "bfsh", "semimem", "semiten"], "Iliopsoas": ["iliacus", "psoas"],
-    "Rectus femoris": ["recfem"], "Gastrocnemius": ["gaslat", "gasmed"], "Soleus": ["soleus"],
-    "Vasti": ["vasint", "vaslat", "vasmed"],
-}
-GROUP_COLORS = {"Intersegmental": "#b8a27a", "Adductors": "#2bb5c0", "Gluteus maximus": "#a266b1",
-                "Gluteus med+min": "#5d8cb3", "Hamstrings": "#6b2f73", "Iliopsoas": "#dd7036",
-                "Rectus femoris": "#2f6b43", "Gastrocnemius": "#a41e23", "Soleus": "#e8787a",
-                "Vasti": "#6cc070", "Triceps surae": "#a41e23", "Other muscles": "0.8",
-                "Reserve actuators": "0.35", "Other leg (lumped)": "#c9d6c3"}
+from .muscle_style import GROUPS as _G, GROUP_COLORS as _GC   # one source (2026-11-24); project.yaml /
+                                                                   # session.yaml muscle_style overrides via load()
+MUSCLE_GROUPS, GROUP_COLORS = {k: list(v) for k, v in _G.items()}, dict(_GC)   # copies: model_summary() rebinds them
 
 
 # ------------------------------------------------------------------ reading --
@@ -202,8 +195,21 @@ def _model_path(session, it, cfg):
     m = b.get("model_scaled")
     if not m:
         return None
-    p = os.path.normpath(os.path.join(session, "3_iterations", it, m))
-    return p if os.path.isfile(p) else None
+    sess = os.path.abspath(session)
+    m = (str(m).replace("<subject>", os.path.basename(os.path.dirname(sess)))
+         .replace("<session>", os.path.basename(sess)).replace("<iteration>", it))
+    # same roots as session.config.IterationKeys: models_dir (relative to project_dir, itself
+    # relative to session.yaml) when set, else the iteration folder; absolute paths as they are
+    cands = [m] if os.path.isabs(m) else []
+    if cfg.get("models_dir") is not None:
+        proj = os.path.join(sess, str(cfg.get("project_dir") or os.path.join(os.pardir, os.pardir, os.pardir)))
+        cands.append(os.path.join(proj, str(cfg["models_dir"]), m))
+    cands.append(os.path.join(sess, "3_iterations", it, m))
+    for p in cands:
+        p = os.path.normpath(p)
+        if os.path.isfile(p):
+            return p
+    return None
 
 
 def muscle_params(osim):
@@ -282,6 +288,15 @@ def collect(session, its, trials, side, mass):
                 if "marker_error_RMS" in E:
                     for j in JOINTS:     # IK error is whole-body; repeated per joint panel
                         sput(it, t, "ik_rms_mm", j, 1000 * np.mean(E["marker_error_RMS"]))
+            for c in MOMENT_COORDS:       # fig8 rows: all DoFs, keyed by coordinate
+                if f"{c}_{side}_moment" in D:
+                    put(it, t, "mstack_id_Nm_kg", c, _norm(D["time"], D[f"{c}_{side}_moment"], t0, t1) / mass)
+                p = _f(session, it, t, "muscle_forces/so", f"_MuscleMoments_{c}_{side}.sto")
+                if p:
+                    M = read_table(p)
+                    for m in M:
+                        if m != "time" and m.endswith(f"_{side}") and np.any(M[m]):
+                            put(it, t, "mstack_Nm_kg", c, _norm(M["time"], M[m], t0, t1) / mass, m)
             mm = _f(session, it, t, "muscle_forces/so", "muscle_moments.csv")
             if mm:
                 d = pd.read_csv(mm)
@@ -528,30 +543,39 @@ def _muscle_grid(cv, its, st, out, var, ylabel, fname, title, joints=JOINTS):
     from matplotlib.lines import Line2D
     lss = ["-", "--", ":", "-."]
     fig, ax = plt.subplots(1, len(joints), figsize=(4.6 * len(joints), 4.2), squeeze=False)
-    for c, j in enumerate(joints):
-        a = ax[0][c]
+    panels = []
+    for j in joints:
         items = _top_items(cv, var, j if var != "norm_fibre_length" else "", its)
         if var == "norm_fibre_length":   # one panel per joint: muscles crossing it
             ma = set(_top_items(cv, "moment_arm_mm", j, its, n=6))
             items = [m for m in _top_items(cv, var, "", its, n=60) if m in ma][:6] or list(ma)[:6]
-        cols = plt.cm.tab10.colors
-        for k, m in enumerate(items):
+        panels.append(items)
+    # one colour per muscle across all panels -> one shared muscle legend (2nd row, under the iterations)
+    muscles = list(dict.fromkeys(m for items in panels for m in items))
+    cols = plt.cm.tab20.colors if len(muscles) > 10 else plt.cm.tab10.colors
+    col = {m: cols[k % len(cols)] for k, m in enumerate(muscles)}
+    for c, (j, items) in enumerate(zip(joints, panels)):
+        a = ax[0][c]
+        for m in items:
             for i, it in enumerate(its):
                 d = cv[(cv["var"] == var) & (cv.item == m) & (cv.iteration == it)]
                 if var != "norm_fibre_length":
                     d = d[d.joint == j]
-                _band(a, d, cols[k % 10], lss[i % 4], 1.5)
-            a.plot([], [], color=cols[k % 10], label=m)
+                _band(a, d, col[m], lss[i % 4], 1.5)
         a.set_title(f"{j} ({COORDS[j]})")
         a.set_xlabel("% task")
-        a.legend(fontsize=7, frameon=False)
         if c == 0:
             a.set_ylabel(ylabel)
     h = [Line2D([], [], color="k", ls=lss[i % 4]) for i in range(len(its))]
     fig.legend(h, [st[i]["label"] for i in its], loc="lower center", ncol=len(its), frameon=False,
-               bbox_to_anchor=(0.5, -0.04))
+               bbox_to_anchor=(0.5, 0.045))
+    hm = [Line2D([], [], color=col[m], lw=2) for m in muscles]
+    ncol = min(len(muscles), 9)
+    nrow = -(-len(muscles) // ncol) if muscles else 0
+    fig.legend(hm, muscles, loc="lower center", ncol=ncol, frameon=False, fontsize=8,
+               bbox_to_anchor=(0.5, -0.01 - 0.035 * max(nrow - 1, 0)))
     fig.suptitle(title)
-    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    fig.tight_layout(rect=(0, 0.11, 1, 1))
     return _save(fig, out, fname, plt)
 
 
@@ -624,15 +648,16 @@ def fig_moment_stack(cv, its, st, out, title):
     plt = _plt()
     from matplotlib.patches import Patch
     from matplotlib.lines import Line2D
-    d0 = cv[cv["var"] == "muscle_moment_Nm_kg"]
+    d0 = cv[cv["var"] == "mstack_Nm_kg"]
     if d0.empty:
         return None
-    fig, ax = plt.subplots(3, len(its), figsize=(4.8 * len(its), 8.5), squeeze=False,
-                           sharex=True, sharey="row")
+    rows = [c for c in MOMENT_COORDS if (d0.joint == c).any()]
+    fig, ax = plt.subplots(len(rows), len(its), figsize=(4.8 * len(its), 2.6 * len(rows) + 1),
+                           squeeze=False, sharex=True, sharey="row")
     used = set()
     order = list(MUSCLE_GROUPS) + ["Other muscles"]
     for c, it in enumerate(its):
-        for r, j in enumerate(JOINTS):
+        for r, j in enumerate(rows):
             a = ax[r][c]
             d = d0[(d0.iteration == it) & (d0.joint == j)]
             if d.empty:
@@ -650,7 +675,7 @@ def fig_moment_stack(cv, its, st, out, title):
                 a.fill_between(x, neg, neg + yn, color=GROUP_COLORS[grp], lw=0)
                 pos, neg = pos + yp, neg + yn
                 used.add(grp)
-            idm = cv[(cv["var"] == "id_moment_Nm_kg") & (cv.iteration == it) & (cv.joint == j)]
+            idm = cv[(cv["var"] == "mstack_id_Nm_kg") & (cv.iteration == it) & (cv.joint == j)]
             if len(idm):
                 m = idm.groupby("pct").value.mean()
                 a.plot(m.index, m.values, "k", lw=1.8)
@@ -658,13 +683,13 @@ def fig_moment_stack(cv, its, st, out, title):
             if r == 0:
                 a.set_title(st[it]["label"], color=st[it]["color"], fontweight="bold")
             if c == 0:
-                a.set_ylabel(f"{COORDS[j]} moment (N m/kg)")
+                a.set_ylabel(f"{j}\n(N m/kg)")
         ax[-1][c].set_xlabel("% task")
     h = [Patch(color=GROUP_COLORS[g]) for g in order if g in used] + [Line2D([], [], color="k")]
     fig.legend(h, [g for g in order if g in used] + ["ID moment"], loc="lower center", ncol=6,
-               frameon=False, bbox_to_anchor=(0.5, -0.04))
+               frameon=False, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(f"Muscle moments by group vs inverse dynamics — {title}")
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     return _save(fig, out, "fig8_muscle_contributions.png", plt)
 
 
@@ -795,6 +820,10 @@ def model_summary(session, iterations=None, trials=None, name=None, out_dir=None
     ``<session>/4_outputs/<name>/``. Returns the output folder."""
     session = os.path.abspath(session)
     cfg = _yaml(session)
+    from . import muscle_style as _ms                  # project.yaml / session.yaml muscle_style
+    _st = _ms.load(session)
+    MUSCLE_GROUPS.clear(); MUSCLE_GROUPS.update(_st.groups)
+    GROUP_COLORS.clear(); GROUP_COLORS.update(_st.group_colors)
     its = list(iterations or session_order(session, find_iterations(session)))
     if len(its) < 1:
         print("[model_summary] no iterations")

@@ -44,7 +44,7 @@ MUSCLE_MAP = {
     "biceps_femoris_lh": ["bflh"], "biceps_femoris_sh": ["bfsh"],
     "sartorius": ["sart"], "gracilis": ["grac"], "rectus_femoris": ["recfem"],
     "vastus_medialis": ["vasmed"], "vastus_lateralis": ["vaslat"], "vastus_intermedius": ["vasint"],
-    "tfl": ["tfl"], "piriformis": ["piri"], "quadratus_femoris": ["quadfem"],
+    "tfl": ["tfl"], "piriformis": ["piri"], "quadratus_femoris": ["quadfem", "quad_fem"],   # Rajagopal-DeepHip / GPK name
 }
 SIGN = {"hip_flexion": 1.0, "hip_adduction": 1.0, "hip_rotation": 1.0,
         "knee_angle": -1.0, "ankle_angle": -1.0}  # OpenSim: flexor/plantarflexor MA is negative

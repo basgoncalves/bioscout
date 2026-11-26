@@ -43,6 +43,7 @@ VERBS: Tuple[str, ...] = (
     "strength",     # max isometric force, optimal fibre & tendon slack length
     "actuators",    # reserve and residual actuators (the SO force set)
     "moment_arms",  # wrap radii and path points
+    "passive",      # ligaments and passive coordinate torques
     "coordinates",  # ranges, locking
     "markers",      # marker placement and marker-set edits
     "inspect",      # read-only checks and reports

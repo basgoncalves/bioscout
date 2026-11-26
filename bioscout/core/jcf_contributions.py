@@ -383,6 +383,7 @@ def decompose(model_path, ik_file, grf_xml, forces_file, out_dir, jra_columns,
 
 
 RESERVE_SOURCE = "Reserve actuators"
+LIGAMENT_SOURCE = "Ligaments"
 NONMUSCLE_SOURCE = "Non-muscle (gravity+GRF+residuals)"
 
 
@@ -472,6 +473,192 @@ def split_reserves(model_path, ik_file, grf_xml, forces_file, out_dir, jra_colum
     log("[contrib] reserve split, peak |reserve along JCF| (N): " +
         ", ".join(f"{j} {r[r.joint == j].along_total.abs().max():.0f}" for j in sorted(done)))
     return out
+
+
+# ------------------------------------------------------------- ligaments --
+def model_ligaments(model_path):
+    """Names of the OpenSim Ligament forces that apply force (plain XML, no OpenSim)."""
+    import xml.etree.ElementTree as ET
+    out = []
+    for el in ET.parse(model_path).getroot().iter("Ligament"):
+        if (el.findtext("appliesForce") or "true").strip().lower() != "false" and el.get("name"):
+            out.append(el.get("name"))
+    return out
+
+
+def _model_without_ligaments(model_path, out_path):
+    import xml.etree.ElementTree as ET
+    tree = ET.parse(model_path)
+    for el in tree.getroot().iter("Ligament"):
+        a = el.find("appliesForce")
+        if a is None:
+            a = ET.SubElement(el, "appliesForce")
+        a.text = "false"
+    tree.write(out_path, encoding="UTF-8", xml_declaration=True)
+    return out_path
+
+
+def split_ligaments(model_path, ik_file, grf_xml, forces_file, out_dir, jra_columns,
+                    setup_template=None, log=print, reserve_pattern=r"_reserve$", force_set="auto"):
+    """Split the model's passive Ligament forces out of the non-muscle baseline (2026-11-25).
+
+    Ligaments are forces OF THE MODEL (computed from the pose), so they are active in every
+    decompose()/split_reserves() run and end up inside the baseline ("Intersegmental"). One
+    more JointReaction with the muscles and reserves zeroed AND the ligaments switched off
+    (appliesForce=false, a temporary model copy) gives B00:
+        Ligaments = B0 - B00          Non-muscle = B00
+    Run after split_reserves (B0 = its non-muscle row). Sum over sources unchanged.
+    """
+    model_path, ik_file, grf_xml, forces_file, out_dir = (
+        os.path.abspath(x) for x in (model_path, ik_file, grf_xml, forces_file, out_dir))
+    ligs = model_ligaments(model_path)
+    csv_path = os.path.join(out_dir, "contributions.csv")
+    if not ligs or not os.path.exists(csv_path):
+        return None
+    df = pd.read_csv(csv_path)
+    closure = df.attrs.get("closure")
+    base_src = NONMUSCLE_SOURCE if NONMUSCLE_SOURCE in set(df.source) else BASELINE
+    header, forces = read_sto(forces_file)
+    muscles = [m for m in model_muscles(model_path) if m in forces.columns]
+    zero = muscles + ([c for c in forces.columns if re.search(reserve_pattern, c)]
+                      if base_src == NONMUSCLE_SOURCE else [])
+    _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
+    wdir = os.path.join(out_dir, "_par", "no_ligament")
+    os.makedirs(wdir, exist_ok=True)
+    tmp, sto = os.path.join(wdir, "forces.sto"), os.path.join(wdir, "JRA_no_ligament.sto")
+    setup_xml = os.path.join(wdir, "setup_JRA_contrib.xml")
+    m0 = _model_without_ligaments(model_path, os.path.join(wdir, "model_no_ligaments.osim"))
+    # the copy lives elsewhere: point its Geometry search at the original folder is not needed for JRA
+    f = forces.copy()
+    f[zero] = 0.0
+    write_sto(tmp, header, f)
+    if setup_template and os.path.exists(setup_template):
+        shutil.copyfile(os.path.abspath(setup_template), setup_xml)
+    _os = _jra_engine()
+    cwd = os.getcwd()
+    try:
+        os.chdir(wdir)
+        _os.run_jra(osim_modelPath=m0, ik_output=ik_file, grf_xml=grf_xml,
+                    setup_xml=setup_xml, actuators=_fs, muscle_force_path=tmp, saveFileName=sto)
+    finally:
+        os.chdir(cwd)
+    _, d0 = read_sto(sto)
+    shutil.rmtree(wdir, ignore_errors=True)
+    t0 = d0["time"].to_numpy()
+    rows, done = [], set()
+    for j, g in df.groupby("joint", sort=False):
+        cc = jra_columns.get(j)
+        if not cc or not all(c in d0.columns for c in cc):
+            continue
+        b = g[g.source == base_src].groupby("time")[["fx", "fy", "fz"]].sum()
+        tt = b.index.to_numpy()
+        tot = g.groupby("time").total_mag.first().loc[tt].to_numpy()
+        u = g.groupby("time")[["fx", "fy", "fz"]].sum().loc[tt].to_numpy()
+        u = u / np.where(tot > 1e-9, tot, 1.0)[:, None]
+        b00 = np.column_stack([np.interp(tt, t0, d0[c].to_numpy()) for c in cc])
+        for src, v in ((base_src, b00), (LIGAMENT_SOURCE, b.to_numpy() - b00)):
+            rows.append(pd.DataFrame(dict(time=tt, joint=j, source=src, fx=v[:, 0], fy=v[:, 1], fz=v[:, 2],
+                                          along_total=(v * u).sum(1), total_mag=tot)))
+        done.add(j)
+    old = df.source.isin([base_src, LIGAMENT_SOURCE]) & df.joint.isin(done)
+    out = pd.concat([df[~old]] + rows, ignore_index=True)
+    out.to_csv(csv_path, index=False, float_format="%.6f")
+    out.attrs["closure"] = closure
+    r = out[out.source == LIGAMENT_SOURCE]
+    log(f"[contrib] ligament split ({len(ligs)} ligaments), peak |ligaments along JCF| (N): " +
+        ", ".join(f"{j} {r[r.joint == j].along_total.abs().max():.0f}" for j in sorted(done)))
+    return out
+
+
+def ligament_moments(model_path, ik_file, out_path, log=print):
+    """Generalised moment (N m) of the model's Ligaments about every coordinate they cross,
+    over the IK frames -> ``out_path`` (.sto, columns = coordinates). Kinematics only, so one
+    file per trial serves every method. Returns the path or None (no ligaments)."""
+    if not model_ligaments(model_path):
+        return None
+    import opensim as osim
+    from bioscout.model.edit.ops.passive import _path_of, _tension
+    m = osim.Model(model_path)
+    s = m.initSystem()
+    _, ik = read_sto(ik_file)
+    in_deg = True
+    try:
+        with open(ik_file, encoding="utf-8", errors="replace") as fh:
+            hd = fh.read(2000).lower()
+        in_deg = "indegrees=no" not in hd
+    except OSError:
+        pass
+    cs = m.getCoordinateSet()
+    coords = [cs.get(i) for i in range(cs.getSize())]
+    ligs = [osim.Ligament.safeDownCast(m.getForceSet().get(n)) for n in model_ligaments(model_path)]
+    names = [c.getName() for c in coords]
+    out = np.zeros((len(ik), len(coords)))
+    lnames = [L.getName() for L in ligs]
+    LF = np.zeros((len(ik), len(ligs))); LS = np.zeros((len(ik), len(ligs)))      # force (N), strain (%)
+    # force ON THE FEMUR (insertion end), pelvis frame: AP (+anterior), V (+up), ML (+lateral, either side)
+    LC = np.zeros((len(ik), len(ligs), 3))
+    pelvis = m.getBodySet().get("pelvis") if m.getBodySet().contains("pelvis") else None
+    from bioscout.model.edit.ops.passive import _joint_coords
+    crossed = []
+    for L in ligs:
+        pps = _path_of(L).getPathPointSet()
+        bodies = {pps.get(k).getParentFrame().findBaseFrame().getName() for k in range(pps.getSize())}
+        crossed.append(set(_joint_coords(m, bodies)))
+    for r, (_, row) in enumerate(ik.iterrows()):
+        for c in coords:
+            n = c.getName()
+            if n in ik.columns and not c.get_locked():
+                v = float(row[n])
+                if in_deg and c.getMotionType() == 1:          # rotational
+                    v = np.radians(v)
+                c.setValue(s, v, False)
+        m.assemble(s)
+        m.realizeVelocity(s)
+        for i, L in enumerate(ligs):
+            p = _path_of(L)
+            try:
+                LS[r, i] = 100.0 * (p.getLength(s) / L.get_resting_length() - 1.0)
+            except Exception:                                    # noqa: BLE001
+                LS[r, i] = np.nan
+            T = _tension(L, s)
+            if not np.isfinite(T):
+                T = 0.0
+            LF[r, i] = T
+            if abs(T) < 1e-9:
+                continue
+            try:                                         # line of action of the last path segment (wraps included)
+                cp = p.getCurrentPath(s)
+                a = np.array(cp.get(cp.getSize() - 1).getLocationInGround(s).to_numpy())
+                b = np.array(cp.get(cp.getSize() - 2).getLocationInGround(s).to_numpy())
+                u = (b - a) / max(np.linalg.norm(b - a), 1e-12)   # femur pulled toward the pelvis end
+                if pelvis is not None:
+                    u = np.array(m.getGround().expressVectorInAnotherFrame(s, osim.Vec3(*u), pelvis).to_numpy())
+                sgn = -1.0 if lnames[i].endswith("_l") else 1.0
+                LC[r, i] = T * np.array([u[0], u[1], sgn * u[2]])
+            except Exception:                                    # noqa: BLE001
+                LC[r, i] = np.nan
+            for k, c in enumerate(coords):
+                if c.getName() not in crossed[i]:        # only the joints the ligament spans (2026-11-26:
+                    continue                             # closed-loop knee condyle coords gave spurious 170 N m)
+                ma = p.computeMomentArm(s, c)
+                if np.isfinite(ma):
+                    out[r, k] += T * ma
+    keep = [k for k in range(len(coords)) if np.abs(out[:, k]).max() > 1e-6]
+    df = pd.DataFrame(out[:, keep], columns=[names[k] for k in keep])
+    df.insert(0, "time", ik["time"].to_numpy())
+    write_sto(out_path, ["ligament_moments", "version=1", f"nRows={len(df)}",
+                         f"nColumns={df.shape[1]}", "inDegrees=no", "units=Nm", "endheader"], df)
+    # per-ligament force and strain, next to the moments (the summary pages' ligament section)
+    fdf = pd.DataFrame(np.column_stack([LF, LS, LC[:, :, 0], LC[:, :, 2], LC[:, :, 1]]),
+                       columns=[f"{n}|force" for n in lnames] + [f"{n}|strain" for n in lnames]
+                       + [f"{n}|AP" for n in lnames] + [f"{n}|ML" for n in lnames] + [f"{n}|V" for n in lnames])
+    fdf.insert(0, "time", ik["time"].to_numpy())
+    fpath = os.path.join(os.path.dirname(out_path), "_LigamentForces.sto")
+    write_sto(fpath, ["ligament_forces", "version=1", f"nRows={len(fdf)}", f"nColumns={fdf.shape[1]}",
+                      "inDegrees=no", "units=N (force; AP/ML/V = force on the femur in the pelvis frame, +anterior/+lateral/+up), % (strain)", "endheader"], fdf)
+    log(f"[ligaments] moments -> {out_path} (peak {np.nanmax(np.abs(out)) if out.size else 0:.1f} N m); "
+        f"forces + strains -> {os.path.basename(fpath)} (peak {np.nanmax(LF) if LF.size else 0:.0f} N)")
+    return out_path
 
 
 # --------------------------------------------------------------- reporting --
@@ -734,7 +921,9 @@ def write_contributions_sto(df, path, body_weight=None, closure=None):
     for j, g in df.groupby("joint", sort=False):
         parts.append(g.drop_duplicates("time").set_index("time").total_mag
                      .rename(f"{j}/total_mag").to_frame())
-    wide = pd.concat(parts, axis=1).sort_index()
+    # .copy() consolidates the concat's one-block-per-part layout into a single block;
+    # without it reset_index (an insert) still raised the PerformanceWarning (2026-11-25)
+    wide = pd.concat(parts, axis=1).sort_index().copy()
     wide.index.name = "time"
     wide = wide.reset_index()
     header = [os.path.basename(path), "version=1", f"nRows={wide.shape[0]}",
@@ -790,15 +979,9 @@ STACK_GROUPS = {   # paper group -> group-name stems (side prefix stripped, lowe
     "Vasti": ["vasti"],
 }
 # per_muscle=True runs name single muscles -> match by muscle-name prefix
-STACK_MUSCLE_PREFIX = {
-    "Adductors": ["addbrev", "addlong", "addmag"], "Gluteus maximus": ["glmax"],
-    "Gluteus med+min": ["glmed", "glmin"],
-    "Hamstrings": ["bflh", "bfsh", "semimem", "semiten"], "Iliopsoas": ["iliacus", "psoas"],
-    "Rectus femoris": ["recfem"], "Gastrocnemius": ["gaslat", "gasmed"], "Soleus": ["soleus"],
-    "Vasti": ["vasint", "vaslat", "vasmed"],
-}
+from bioscout.plot.muscle_style import GROUPS as STACK_MUSCLE_PREFIX   # one source, 2026-11-24
 STACK_ORDER = ["Intersegmental"] + list(STACK_GROUPS) + ["Other muscles", "Other leg (lumped)",
-                                                         "Reserve actuators"]
+                                                         "Ligaments", "Reserve actuators"]
 
 
 def stack_group(source):
@@ -808,6 +991,8 @@ def stack_group(source):
         return "Intersegmental"
     if s == RESERVE_SOURCE:
         return "Reserve actuators"
+    if s == LIGAMENT_SOURCE:
+        return "Ligaments"
     base = re.sub(r"^[RL]\s+", "", s).strip().lower()
     if base == "other leg":
         return "Other leg (lumped)"
@@ -820,14 +1005,10 @@ def stack_group(source):
     return "Other muscles"
 
 
-def _stack_colors():
-    """Fixed, qualitative colours (Okabe-Ito based, colour-blind safe) -- one
-    clearly different hue per group; same dict as actuators_so/plot.py."""
-    return dict({"Intersegmental": "#b8a27a", "Adductors": "#2bb5c0", "Gluteus maximus": "#a266b1",
-             "Gluteus med+min": "#5d8cb3", "Hamstrings": "#6b2f73", "Iliopsoas": "#dd7036",
-             "Rectus femoris": "#2f6b43", "Gastrocnemius": "#a41e23", "Soleus": "#e8899a",
-             "Triceps surae": "#7a1418", "Vasti": "#6cc070",
-             "Other muscles": "0.8", "Reserve actuators": "0.35", "Other leg (lumped)": "#c9d6c3"})
+def _stack_colors(start=None):
+    """Group colours from bioscout.plot.muscle_style (defaults <- project.yaml <- session.yaml)."""
+    from bioscout.plot import muscle_style as _ms
+    return dict(_ms.load(start).group_colors)
 
 
 def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_points=101,
@@ -860,7 +1041,7 @@ def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_point
     rows = grid
     joint_names = [next((j for j in r if j), "").rsplit("_", 1)[0] for r in grid] \
         if col_titles else [None] * len(rows)
-    col = _stack_colors()
+    col = _stack_colors(os.path.dirname(os.path.abspath(save)) if save else None)
     hatch = {"Reserve actuators": "///"}
     nr, nc = len(rows), len(rows[0]) if rows else 1
     fig, ax = plt.subplots(nr, nc, figsize=(4.6 * nc, 2.2 * nr + 1.6), squeeze=False,

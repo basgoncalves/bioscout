@@ -10,6 +10,7 @@ the folder names the method, so the files inside do not repeat it:
                                   summary per method: muscle-group moments + reserve vs ID, R + L
             muscle_moments_compare.png   muscle total vs ID per coordinate, one line per method
             muscle_moments.csv           RMSE / peak reserve per coordinate, one row per method
+            muscle_activations_<method>.png, muscle_activations_compare.png   activations (+ EMG), R + L
             so/       setup_SO.xml actuators_so.xml StaticOptimization_*.sto out.log
                       muscle_moments_<side>.png muscle_moments.csv _MuscleMoments_<dof>.sto
             ceinms/   CEINMS execution (Execution*/, Optimised/, ...) + _MuscleMoments_<dof>.sto
@@ -305,6 +306,12 @@ def summarise(trial, log=print):
         except Exception as e:                            # noqa: BLE001
             if log:
                 log(f"[muscle_forces] compare figure failed: {type(e).__name__}: {e}")
+    try:                                                  # muscle_activations_<method>.png + _compare
+        from bioscout.plot import muscle_activations as _ma
+        out += _ma.draw(trial, log=None)
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log(f"[muscle_forces] activation figures failed: {type(e).__name__}: {e}")
     if log and out:
         log(f"[muscle_forces] summary: {', '.join(os.path.basename(x) for x in out)}")
     return out

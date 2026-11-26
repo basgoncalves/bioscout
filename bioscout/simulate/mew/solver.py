@@ -24,6 +24,31 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .mtu import RigidTendonMTU
+from .titin import TitinModel
+
+
+JOINT_PREFIXES = (("hip", "hip"), ("knee", "knee"), ("ankle", "ankle"),
+                  ("subtalar", "ankle"), ("mtp", "mtp"), ("lumbar", "lumbar"))
+
+
+def joint_of_dof(dof: str) -> Optional[str]:
+    """``hip_flexion_r`` -> ``hip_r``, ``knee_angle_l`` -> ``knee_l``; None if unknown."""
+    d = dof.lower()
+    side = d.rsplit("_", 1)[-1] if d[-2:] in ("_r", "_l") else ""
+    for pre, joint in JOINT_PREFIXES:
+        if pre in d:
+            return f"{joint}_{side}" if side else joint
+    return None
+
+
+def joint_groups(dofs) -> Dict[str, List[int]]:
+    """Map joint name -> indices of its coordinates in ``dofs``."""
+    out: Dict[str, List[int]] = {}
+    for k, d in enumerate(dofs):
+        j = joint_of_dof(d)
+        if j and j != "lumbar":
+            out.setdefault(j, []).append(k)
+    return out
 
 
 @dataclass
@@ -34,11 +59,12 @@ class SolverWeights:
     gamma: float = 0.0       # track EMG
     delta: float = 0.5       # temporal smoothing
     eps: float = 0.0         # ML / prior tracking
+    zeta: float = 0.0        # minimise joint (contact) load proxy
     activation_power: int = 2
 
     def as_dict(self):
         return {"alpha": self.alpha, "beta": self.beta, "gamma": self.gamma,
-                "delta": self.delta, "eps": self.eps}
+                "delta": self.delta, "eps": self.eps, "zeta": self.zeta}
 
 
 MODE_PRESETS = {
@@ -69,7 +95,8 @@ class FrameSolver:
     def __init__(self, mtu: RigidTendonMTU, weights: SolverWeights,
                  dof_weights: Optional[np.ndarray] = None,
                  max_force_scale: float = 1.0, passes: Optional[int] = None,
-                 tol: float = 1e-3):
+                 tol: float = 1e-3, titin: Optional[TitinModel] = None,
+                 dofs=None, body_weight: Optional[float] = None):
         self.mtu = mtu
         self.w = weights
         self.dof_weights = dof_weights
@@ -80,6 +107,9 @@ class FrameSolver:
         self.passes = int(passes if passes is not None
                           else (4 if getattr(mtu, "activation_dependent", False) else 1))
         self.tol = float(tol)
+        self.titin = titin
+        self.dofs = list(dofs) if dofs is not None else None
+        self.body_weight = float(body_weight) if body_weight else 1000.0
 
     # ------------------------------------------------------------------ #
     def solve(self, l_mt, v_mt, moment_arms, moment_target,
@@ -125,7 +155,17 @@ class FrameSolver:
         series = {k: np.zeros((nt, nm)) for k in
                   ("fibre_length", "norm_fibre_length", "tendon_length",
                    "norm_tendon_length", "mtu_length", "norm_fibre_velocity",
-                   "pennation", "force_active", "force_passive")}
+                   "pennation", "force_active", "force_passive",
+                   "force_titin")}
+        p = self.mtu.p
+        fmax_eff = p.f_max * p.strength
+        l_bind = np.full(nm, np.nan)
+        groups = {}
+        if w.zeta > 0:
+            if self.dofs is None:
+                raise ValueError("zeta > 0 needs FrameSolver(dofs=...) to know the joints")
+            groups = joint_groups(self.dofs)
+        sz = np.sqrt(w.zeta)
         a_prev = np.full(nm, 0.02)
         l_m_prev = None
         dt = float(np.median(np.diff(np.arange(nt)))) if nt > 1 else 1.0
@@ -140,11 +180,16 @@ class FrameSolver:
             R = moment_arms[i]                                    # (ndof, nm)
             a = a_prev.copy()
             st = None
+            if self.titin is not None:
+                l_bind = self.titin.update_binding(l_bind, a_prev, l_m_prev)
+            g_tit = np.zeros(nm)
 
             for _pass in range(self.passes):
                 st = self.mtu.state(l_mt[i], v_mt[i], a=a,
                                     l_m_prev=l_m_prev, dt=self._dt)
-                gain = st.gain * self.max_force_scale
+                if self.titin is not None:
+                    g_tit = self.titin.gain(st.l_m, l_bind, p.l_opt, fmax_eff, st.cos_pen)
+                gain = (st.gain + g_tit) * self.max_force_scale
 
                 # --- moment block: R (gain*a + passive) ~ M  ->  A a ~ b
                 A_mom = (R * gain[None, :]) * dw[:, None]
@@ -163,6 +208,15 @@ class FrameSolver:
                 if w.delta > 0:                                   # smoothing
                     blocks.append(sd * np.eye(nm))
                     rhs.append(sd * a_prev)
+
+                if groups:                                        # joint load
+                    for idx in groups.values():
+                        cross = (np.max(np.abs(R[idx, :]), axis=0) > 1e-3).astype(float)
+                        if not cross.any():
+                            continue
+                        blocks.append(sz * (cross * gain)[None, :] / self.body_weight)
+                        rhs.append(np.array([-sz * (cross @ (st.passive * self.max_force_scale))
+                                             / self.body_weight]))
 
                 if use_prior:                                     # ML prior
                     blocks.append(se * np.eye(nm))
@@ -186,7 +240,9 @@ class FrameSolver:
             # is the converged one, not the one from the last linearisation point
             st = self.mtu.state(l_mt[i], v_mt[i], a=a, l_m_prev=l_m_prev,
                                 dt=self._dt)
-            f = self.mtu.force(a, st) * self.max_force_scale
+            if self.titin is not None:
+                g_tit = self.titin.gain(st.l_m, l_bind, p.l_opt, fmax_eff, st.cos_pen)
+            f = (self.mtu.force(a, st) + a * g_tit) * self.max_force_scale
             acts[i] = a
             forces[i] = f
             residual[i] = moment_target[i] - R @ f
@@ -200,6 +256,7 @@ class FrameSolver:
             series["pennation"][i] = np.arccos(np.clip(st.cos_pen, -1.0, 1.0))
             series["force_active"][i] = a * st.gain * self.max_force_scale
             series["force_passive"][i] = st.passive * self.max_force_scale
+            series["force_titin"][i] = a * g_tit * self.max_force_scale
 
             a_prev = a
             l_m_prev = st.l_m

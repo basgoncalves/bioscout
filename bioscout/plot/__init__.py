@@ -33,6 +33,7 @@ import sys as _sys
 import types as _types
 
 from .compare import Compare
+from . import muscle_style                     # groups + colours of muscle figures (2026-11-24)
 from .config import PlotConfig, configure, reset, resolve, settings, using
 from .tidy import (KEYS, VALUE, cells, counts, from_mapping, group_channels,
                    levels, read, select)
@@ -41,6 +42,7 @@ from .work import (MUSCLE_GROUPS, MUSCLE_GROUPS_SPLIT, PHASES, find_trials,
                    trial_inputs, work_table)
 
 __all__ = [
+    "muscle_style",
     # build a figure
     "compare", "Compare", "work_ranks", "curves", "demo",
     # settings (these live in bioscout, not in your project)

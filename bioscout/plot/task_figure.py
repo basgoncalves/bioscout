@@ -225,9 +225,11 @@ class TaskStrip:
         rows    list of dicts: ``draw`` (callable(ax) -> None), optional
                 ``title`` (left-aligned), ``title_color``, ``height`` (relative,
                 default 1) and ``ylabel``. A row's draw() may add a twin axis.
-        legend  list of matplotlib handles for a shared legend at the bottom,
-                or -- ``legend_loc="top"`` -- right-aligned just above the first
-                data row (under the vGRF row), without the GRF-at-COP entry.
+        legend  list of matplotlib handles for a shared legend at the bottom
+                (a list of lists = one legend row each, top to bottom), or --
+                ``legend_loc="top"`` -- right-aligned just above the first data
+                row (under the vGRF row). The GRF-at-COP arrow of the pose row is
+                listed with the feet, beside the vGRF row.
         """
         import matplotlib.pyplot as plt
         t0, t1 = self.t_range or (None, None)
@@ -235,10 +237,13 @@ class TaskStrip:
         has_grf = bool(self.grf) and grf_row
         hr = ([2.0] if has_pose else []) + ([1.0] if has_grf else []) \
             + [float(r.get("height", 1.0)) * row_height for r in rows]
-        H = sum(hr) * 1.05 + 1.0                         # inches
+        _rows = ([list(x) for x in legend if x] if legend and isinstance(legend[0], (list, tuple))
+                 else ([list(legend)] if legend else []))
+        _extra = 0.22 * max(len(_rows) - 1, 0)          # inches per extra legend row
+        H = sum(hr) * 1.05 + 1.0 + _extra                # inches
         fig = plt.figure(figsize=(width, H), dpi=dpi)
         gs = fig.add_gridspec(len(hr), 1, height_ratios=hr, hspace=0.45,
-                              top=1 - (0.08 if has_pose else 0.4) / H, bottom=0.85 / H,
+                              top=1 - (0.08 if has_pose else 0.4) / H, bottom=(0.85 + _extra) / H,
                               left=0.09, right=0.88)
         k = 1 if has_pose else 0
         axes = []
@@ -252,7 +257,11 @@ class TaskStrip:
                 axg.plot(tg[m], vy[m], color=c, lw=1.5,
                          label=f"{'right' if s2 == 'r' else 'left'} foot")
                 axg.fill_between(tg[m], 0, vy[m], color=c, alpha=0.08)
-            axg.legend(fontsize=7, frameon=False, loc="center left",
+            _hg, _lg = axg.get_legend_handles_labels()
+            if has_pose:                                 # the arrows drawn on the poses
+                _hg.append(plt.Line2D([], [], color="0.3", lw=1.6, marker=">", markersize=4))
+                _lg.append("GRF at the COP\n(poses)")
+            axg.legend(_hg, _lg, fontsize=7, frameon=False, loc="center left",
                        bbox_to_anchor=(1.01, 0.5))
             axg.set_ylabel("vGRF (N)", fontsize=7)
             axg.tick_params(labelsize=6)
@@ -291,19 +300,22 @@ class TaskStrip:
                          ha="right", va="top", fontsize=6, color="0.45")
         if has_pose:
             self._draw_poses(fig, gs[0], axes[0])
-        hs = list(legend or [])
+        hs = [h for r in _rows for h in r]
         _first_row = axes[1] if (has_grf and len(axes) > 1) else (axes[0] if axes else None)
         if legend_loc == "top" and hs and _first_row is not None:
             _first_row.legend(handles=hs, loc="lower right", bbox_to_anchor=(1.0, 1.02),
                               ncol=legend_ncol or min(len(hs), 5), fontsize=7,
                               frameon=False, borderaxespad=0.0)
         else:
-            if has_pose and self.grf:
-                hs.insert(0, plt.Line2D([], [], color="0.3", lw=1.6, marker=">", markersize=4,
-                                        label="GRF at the COP (pose row)"))
-            if hs:
-                fig.legend(handles=hs, loc="lower center", ncol=legend_ncol or min(len(hs), 5),
-                           fontsize=7, frameon=False, bbox_to_anchor=(0.5, 0.0))
+            if has_pose and self.grf and not has_grf:   # no vGRF row to list the arrow with
+                _rows = [[plt.Line2D([], [], color="0.3", lw=1.6, marker=">", markersize=4,
+                                     label="GRF at the COP (poses)")]] + _rows
+            n = len(_rows)
+            for i, r in enumerate(_rows):               # first row on top
+                y = (0.22 * (n - 1 - i)) / H
+                fig.legend(handles=r, loc="lower center",
+                           ncol=(legend_ncol or min(len(r), 5)) if n == 1 else len(r),
+                           fontsize=7, frameon=False, bbox_to_anchor=(0.5, y))
         out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out, dpi=dpi)

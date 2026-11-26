@@ -356,9 +356,14 @@ def _geometry_dirs(iteration_dir: Path, project: Path) -> list:
     bioscout's bundled Geometry as the last resort.
     """
     dirs = [iteration_dir, iteration_dir / "Geometry"]
-    gen = project / "models" / "generic"
-    if gen.is_dir():
-        dirs += [gen] + sorted(gen.glob("*/Geometry")) + sorted(gen.glob("*/*/Geometry"))
+    for gen in (project / "models" / "generic", project / "generic models"):
+        if gen.is_dir():
+            dirs += [gen] + sorted(gen.glob("*/Geometry")) + sorted(gen.glob("*/*/Geometry"))
+    # bioscout's own generic models (models/generic/<family>/Geometry, e.g. GPK) -- the
+    # bundled meshes moved there; models/Geometry no longer exists
+    pk = Path(__file__).resolve().parents[1] / "models" / "generic"
+    if pk.is_dir():
+        dirs += sorted(pk.glob("*/Geometry"))
     try:
         from bioscout.model.geometry import bundled_geometry_dir
         b = bundled_geometry_dir()

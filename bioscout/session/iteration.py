@@ -107,6 +107,9 @@ def _in_step_log(t, step, fn, **kw):
     import time as _time
     from bioscout.utils import shared as _sh
     label, rel = STEP_LOGS.get(step, (step, f"{step}.log"))
+    if step.startswith("mew") and step.endswith("_jra_contributions"):     # mew / mew_<name>: in its own folder
+        _m = step[:-len("_jra_contributions")]
+        label, rel = (f"JRA contributions ({_m})", f"muscle_forces/{_m}/jra_contributions.log")
     trial = os.path.basename(os.path.normpath(t.path))
     path = os.path.join(t.path, rel)
     try:                                         # "[<trial>]: path -> <folder>" once, in the run log
@@ -301,6 +304,10 @@ class Iteration(IterationKeys):
         for key, rel, path in rows:
             if not rel:
                 continue
+            if key == "so_actuators" and isinstance(path, dict):
+                log(f"  {key:<14}: ok       built per trial from the model: "
+                    + ", ".join(f"{k}={v}" for k, v in path.items()))
+                continue
             if key == "so_actuators":
                 from bioscout.simulate.so_actuators import percent_spec as _pct
                 if _pct(path) is not None:
@@ -453,7 +460,7 @@ class Iteration(IterationKeys):
 
           * ``kinematics_moments.png``     — plot_kin_mom_summary (IK angles + ID moments)
           * ``summary``                    — plot_summary (angles + SO/CEINMS muscle moments)
-          * ``jrf_so_vs_ceinms.png``       — plot_jra_comparison (joint contact forces)
+          * ``jra_so.png`` + ``jra_compare.png`` — joint contact forces (every solver in the compare)
 
         Defaults come from ``settings.SummarySettings`` (dofs, analysis_leg,
         algorithms, joints, ...). ``figures`` selects which to make — any of
@@ -491,8 +498,10 @@ class Iteration(IterationKeys):
                     except Exception as e:
                         print(f"[Session] {self.tag}/{tn} summary: {e}")
                 if figs & {"jra", "jcf"}:
-                    try:
-                        t.plot_jra_comparison()
+                    try:                    # jra_so.png (+ jra_compare.png with every solver)
+                        from bioscout.simulate import jra_files as _jrf
+                        t.plot_jra_comparison(so_only=True, save_name=_jrf.figure("SO"),
+                                              title="Joint Reaction (Contact) Forces: Static Optimisation")
                     except Exception as e:
                         print(f"[Session] {self.tag}/{tn} jra: {e}")
                 made.append(tn)
@@ -1147,6 +1156,21 @@ class Iteration(IterationKeys):
               f"model (driver={names[0]})")
         host.create_ceinms_model()
         host.create_excitation_generator()
+        # session.yaml iterations.<it>.ceinms.emg_quality_drop: [bad] -> drop those EMG channels
+        # (2_experimental/emg_quality.csv) from the generator every time it is built (2026-11-26)
+        try:
+            import yaml
+            from bioscout.emg.ceinms_quality import apply_emg_quality
+            _ses = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
+            _it = (yaml.safe_load(open(os.path.join(_ses, "session.yaml"), encoding="utf-8")) or {}) \
+                .get("iterations", {}).get(os.path.basename(os.path.abspath(self.path)), {}) or {}
+            _drop = (_it.get("ceinms") or {}).get("emg_quality_drop")
+            _qc = os.path.join(_ses, "2_experimental", "emg_quality.csv")
+            _xml = os.path.join(self.path, "ceinms_calibration", "excitationGenerator.xml")
+            if _drop and os.path.isfile(_qc) and os.path.isfile(_xml):
+                apply_emg_quality(_xml, _qc, drop=[_drop] if isinstance(_drop, str) else _drop)
+        except Exception as _e:                                    # noqa: BLE001
+            print(f"[Session] {self.tag}: EMG quality not applied to the excitation generator ({_e})")
         return host.ceinms_uncalibrated_model
 
     # -- model scaling ------------------------------------------------------
@@ -1664,7 +1688,7 @@ class Iteration(IterationKeys):
                     _n = _strip(_p)
                     if _n:
                         print(f"[Session] {self.tag}: {_n} non-muscle actuators removed from "
-                              f"{os.path.basename(_p)} (SO takes them from {os.path.basename(self.so_actuators)})")
+                              f"{os.path.basename(_p)} (SO takes them from {'so_actuators (dict)' if isinstance(self.so_actuators, dict) else os.path.basename(self.so_actuators)})")
         # the subject-named ScaleTool output is an intermediate once copied
         if (os.path.abspath(base) == os.path.abspath(scaled)
                 and os.path.abspath(scaled) != os.path.abspath(target)
@@ -2077,6 +2101,11 @@ class Iteration(IterationKeys):
             # the log file, so the results are one click from the stage header
             log(f"       iteration folder: {os.path.abspath(self.path)}")
             _trials = info.get("trials") or []
+            try:                    # live results page: its link right under the stage header
+                from bioscout.plot import live as _live
+                _live.begin([os.path.join(self.path, t) for t in _trials], title)
+            except Exception:       # noqa: BLE001
+                pass
             for k, v in info.items():
                 if v in (None, "", [], {}):
                     continue
@@ -2330,7 +2359,7 @@ class Iteration(IterationKeys):
         if do_cmc:
             # CMC alone (no open-loop forward replay): muscle-driven tracking ->
             # JRA on the CMC forces in <trial>/joint_contact_forces/ (jra_cmc.sto,
-            # jra_so_vs_cmc.png, coverage, contributions/cmc), like SO.
+            # jra_cmc.png + jra_compare.png, coverage, contributions/cmc), like SO.
             _stage("CMC (computed muscle control -> joint reaction)", trials=names,
                    model=_model_disp("SO"),
                    output=os.path.join(os.path.abspath(self.path), "<trial>",
@@ -2380,7 +2409,8 @@ class Iteration(IterationKeys):
             for tn in names:
                 try:
                     t = self.trial(tn)
-                    _out = os.path.join(t.path, "muscle_forces", "mew", "JRA_ReactionLoads.sto")
+                    _mdir = "mew" + (f"_{(mew_opts or {})['out_name']}" if (mew_opts or {}).get("out_name") else "")
+                    _out = os.path.join(t.path, "muscle_forces", _mdir, "JRA_ReactionLoads.sto")
                     if os.path.exists(_out) and not replace:
                         log(f"  [mew skip] {tn} -- {_out} exists (replace=True to re-run)")
                         res["mew"].append(tn)
@@ -2410,6 +2440,32 @@ class Iteration(IterationKeys):
                         t.calculate_muscle_moments(forces_type="mew")
                     except Exception as e:          # noqa: BLE001
                         log(f"  [mew] muscle moments skipped: {e}")
+                    # like SO: joint_contact_forces/jra_<mew>.png + contributions/<mew>.sto/.png
+                    _jra_m = os.path.join(t.path, "muscle_forces", _mdir, "JRA_ReactionLoads.sto")
+                    _J = os.path.join(t.path, "joint_contact_forces")
+                    _lab = _mdir.upper().replace("MEW_", "MEW ")
+                    if os.path.isfile(_jra_m):
+                        try:
+                            os.makedirs(_J, exist_ok=True)
+                            t.plot_jra_comparison(
+                                so_only=True, primary=_jra_m, labels=(_lab, ""),
+                                save_path=os.path.join(_J, f"jra_{_mdir}.png"), sides="both",
+                                title=f"Joint Reaction (Contact) Forces: {_lab}")
+                        except Exception as e:      # noqa: BLE001
+                            log(f"  [mew] jra_{_mdir}.png skipped: {e}")
+                        _dc = do_contrib
+                        if _dc is None:
+                            _dc = bool((self.config or {}).get("jra_contributions", True))
+                        if _dc:
+                            try:
+                                _g = contrib_groups
+                                if callable(_g):
+                                    _g = _g(_so_force_columns(t), tn)
+                                _timed(t, f"{_mdir}_jra_contributions", t.run_jra_contributions,
+                                       forces_type=_mdir, plot=True, replace=replace,
+                                       groups=_g, n_jobs=contrib_jobs)
+                            except Exception as _e:         # noqa: BLE001
+                                log(f"  [contrib WARNING] {tn} ({_mdir}): {type(_e).__name__}: {_e}")
                     try:                            # joint_contact_forces/jra_compare.png
                         from bioscout.plot.jra_compare import jra_compare as _jcmp
                         _jcmp(t.path, log=None)
@@ -2609,6 +2665,23 @@ class Iteration(IterationKeys):
                         f"run_report.json). Fix and re-run those stages.")
         except Exception as _ve:                               # noqa: BLE001
             log(f"  [verify] could not verify stage outputs: {_ve}")
+
+        # <trial>/summary.html: every trial this run touched, built from what is on
+        # disk now (stages not run yet stay as empty sections)
+        try:
+            from bioscout.plot import trial_summary as _ts
+            for _tn in (names or []):
+                _ts.write(os.path.join(self.path, _tn), log=log)
+        except Exception as _se:                               # noqa: BLE001
+            log(f"  [summary] skipped: {type(_se).__name__}: {_se}")
+        # <session>/summary.html: all iterations x trials of the session (plot/session_summary.py)
+        try:
+            from bioscout.plot import session_summary as _ss
+            _ses = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
+            if os.path.isfile(os.path.join(_ses, "session.yaml")):
+                _ss.write(_ses, log=log)
+        except Exception as _se:                               # noqa: BLE001
+            log(f"  [session summary] skipped: {type(_se).__name__}: {_se}")
 
         os.chdir(_cwd0)
         return res

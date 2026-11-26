@@ -40,6 +40,12 @@ def main(argv=None) -> int:
     a.add_argument("--ceinms-compat", action="store_true",
                    help="ALSO write ceinms/Optimised/MuscleForces.sto")
     a.add_argument("--no-plot", action="store_true")
+    a.add_argument("--titin", action="store_true",
+                   help="activation-dependent titin (WLC, Tiessen 2026)")
+    a.add_argument("--jcf-weight", type=float, default=None, metavar="Z",
+                   help="also minimise per-joint crossing muscle force (BW), e.g. 1-10")
+    a.add_argument("--out-name", default=None,
+                   help="write to muscle_forces/mew_<name>/ instead of mew/")
     a.add_argument("--smoothing", type=float, default=None, metavar="W",
                    help="solver temporal-smoothing weight (default 0.5; "
                         "0 = off, frames solved independently)")
@@ -82,7 +88,8 @@ def main(argv=None) -> int:
             args.trial_dir, args.model, height=args.height, mass=args.mass,
             tier=args.tier, jcf=args.jcf, plot=not args.no_plot,
             smoothing=args.smoothing, filter_hz=args.filter_hz,
-            ceinms_compat=args.ceinms_compat, theta_file=args.theta)
+            ceinms_compat=args.ceinms_compat, theta_file=args.theta,
+            titin=args.titin, jcf_weight=args.jcf_weight, out_name=args.out_name)
         return 0 if out["jcf_error"] is None or not args.jcf else 2
 
     from .analyser import Mew

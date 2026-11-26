@@ -1,0 +1,195 @@
+"""<session>/summary.html -- every iteration x trial of a session on one interactive page.
+
+The session-level companion of ``<trial>/summary.html`` (:mod:`bioscout.plot.trial_summary`).
+Same single source for the trial data: each trial's result files are gathered by
+:func:`bioscout.plot.live.collect` and turned into curves in the browser by
+``summaryData`` (``summary_web/summaryhtml.js``); the comparison page itself is
+``summary_web/sessionhtml.js``. Both are inlined with Plotly, so the file opens offline.
+
+On the page: pick iterations, trials (or a whole task), method (SO / CEINMS / MOCO /
+MEW / CMC) and side, and arrange them as
+
+  * overlay       one curve per iteration x trial,
+  * mean +/- SD   over the picked trials, one band per iteration,
+  * difference    mean of each iteration minus a reference iteration,
+
+for joint contact force (with the implant's in vivo curve when present), joint
+angles, ID vs muscle moments, muscle-group contributions to the JCF peak and muscle
+activations (with EMG), plus a table of peaks / RMSE / r2 vs in vivo per iteration.
+
+Size: every .sto/.mot is thinned to at most ``MAX_ROWS`` rows (the page works on
+101 points per trial anyway) and the files of each trial are zlib-compressed;
+raw EMG is kept whole because its envelope is computed from it.
+
+Written at the end of every ``Iteration.run`` (next to the trial pages) and by
+
+    bioscout plot session_summary <session folder> [<session folder> ...]
+"""
+from __future__ import annotations
+
+import base64
+import glob
+import json
+import os
+import re
+import sys
+import zlib
+
+from bioscout.plot.trial_summary import _inert, _read
+
+SUMMARY = "summary.html"
+MAX_ROWS = 150                     # the page draws 101 points per trial
+KEEP_WHOLE = ("emg.mot",)          # the page computes the EMG envelope from the raw signal
+
+
+def _thin(text, max_rows=MAX_ROWS):
+    """An OpenSim .sto/.mot text with at most ``max_rows`` data rows (every k-th,
+    plus the last). Anything without an ``endheader`` line is returned as is."""
+    lines = text.splitlines()
+    try:
+        h = next(i for i, l in enumerate(lines) if l.strip().lower() == "endheader")
+    except StopIteration:
+        return text
+    head, cols, rows = lines[:h + 1], lines[h + 1:h + 2], [l for l in lines[h + 2:] if l.strip()]
+    k = max(1, -(-len(rows) // max_rows))
+    keep = rows[::k]
+    if keep[-1] is not rows[-1]:
+        keep.append(rows[-1])
+    keep = [_round_row(r) for r in keep]           # 5 significant digits: ~3x smaller once compressed
+    head = [re.sub(r"^nRows=\d+", f"nRows={len(keep)}", l) for l in head]
+    return "\n".join(head + cols + keep) + "\n"
+
+
+def _round_row(row):
+    out = []
+    for v in row.split("\t") if "\t" in row else row.split():
+        try:
+            out.append(f"{float(v):.6g}" if not out else f"{float(v):.5g}")   # time keeps 6 digits
+        except ValueError:
+            out.append(v)
+    return "\t".join(out)
+
+
+def _iterations(ses, cfg):
+    """[(name, label, color)] in session.yaml order, then any other folder in 3_iterations."""
+    its = cfg.get("iterations") or {}
+    on_disk = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ses, "3_iterations", "*"))
+                     if os.path.isdir(p) and not os.path.basename(p).startswith(("_", ".")))
+    names = [n for n in its if n in on_disk] + [n for n in on_disk if n not in its]
+    return [(n, str((its.get(n) or {}).get("label") or n), str((its.get(n) or {}).get("color") or ""))
+            for n in names]
+
+
+def collect_session(ses, log=None):
+    """{title, side, mass, iterations:[...], trials:[{it, trial, task, z}]} for a session folder."""
+    from bioscout.plot.live import _cfg, collect
+    ses = os.path.abspath(str(ses))
+    cfg = _cfg(ses)
+    trial_cfg = cfg.get("trials") or {}
+    out = {"title": f"{os.path.basename(os.path.dirname(ses))} / {os.path.basename(ses)}",
+           "side": str(cfg.get("measured_side") or "r"),
+           "joint": str(cfg.get("instrumented_joint") or ""),
+           "iterations": [], "trials": []}
+    out["emgQuality"] = _emg_quality(ses)
+    for it, label, color in _iterations(ses, cfg):
+        tdirs = sorted(os.path.dirname(p) for p in
+                       glob.glob(os.path.join(ses, "3_iterations", it, "*", "external_biomechanics")))
+        if not tdirs:
+            continue
+        out["iterations"].append({"name": it, "label": label, "color": color})
+        for t in tdirs:
+            tn = os.path.basename(t)
+            try:
+                d = collect(t)
+            except Exception as e:                               # noqa: BLE001
+                if log:
+                    log(f"  [session summary] {it}/{tn}: skipped ({type(e).__name__}: {e})")
+                continue
+            files = {k: (v if k in KEEP_WHOLE else _thin(v)) for k, v in d["files"].items()}
+            payload = json.dumps({"files": files, "mass": d.get("mass"), "emgMap": d.get("emgMap")})
+            task = str((trial_cfg.get(tn) or {}).get("type") or re.sub(r"_\d+$", "", tn))
+            out["trials"].append({"it": it, "trial": tn, "task": task,
+                                  "z": base64.b64encode(zlib.compress(payload.encode(), 9)).decode()})
+    return out
+
+
+def _emg_quality(ses):
+    """{trial: {channel: {label, score, detail}}} from 2_experimental/emg_quality.csv (bioscout's EMG
+    classifier: good / usable / bad), or {} when the session has none."""
+    import csv
+    p = os.path.join(ses, "2_experimental", "emg_quality.csv")
+    out = {}
+    if os.path.isfile(p):
+        with open(p, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                out.setdefault(r.get("trial", ""), {})[r.get("channel", "")] = {
+                    "label": (r.get("label") or "").strip().lower(), "score": r.get("score"),
+                    "detail": r.get("detail") or ""}
+    return out
+
+
+BOOT = r"""
+const txt = (id) => document.getElementById(id).textContent.replace(/<#!\//g, "</");
+const blob = (s) => URL.createObjectURL(new Blob([s], { type: "text/javascript" }));
+const fail = (m) => { document.body.innerHTML = `<p style="font:14px system-ui;padding:40px;color:#b00">${m}</p>`; };
+try {
+  const simfigs = blob(txt("js-simfigs"));
+  const summary = blob(txt("js-summary").replace(/(["'])\.\/simfigs\.js\1/g, JSON.stringify(simfigs)));
+  const session = blob(txt("js-session").replace(/(["'])\.\/summaryhtml\.js\1/g, JSON.stringify(summary)));
+  await new Promise((ok, no) => { const s = document.createElement("script"); s.src = blob(txt("js-plotly")); s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  const { sessionPage } = await import(session);
+  await sessionPage(JSON.parse(txt("data")), document.body);
+} catch (e) { fail("session summary could not be built: " + e + (e && e.stack ? "<pre>" + e.stack + "</pre>" : "")); }
+"""
+
+
+def build(ses, log=None):
+    """HTML text of ``<session>/summary.html``."""
+    d = collect_session(ses, log=log)
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"<title>{d['title'].replace('<', '')} -- session summary</title></head><body>"
+            "<p style='font:14px system-ui;padding:40px;color:#888'>loading the session summary ...</p>\n"
+            f"<script type=text/plain id=data>{_inert(json.dumps(d))}</script>\n"
+            f"<script type=text/plain id=js-simfigs>{_inert(_read('simfigs.js'))}</script>\n"
+            f"<script type=text/plain id=js-summary>{_inert(_read('summaryhtml.js'))}</script>\n"
+            f"<script type=text/plain id=js-session>{_inert(_read('sessionhtml.js'))}</script>\n"
+            f"<script type=text/plain id=js-plotly>{_inert(_read('plotly-2.35.2.min.js'))}</script>\n"
+            f"<script type=module>{BOOT}</script></body></html>")
+
+
+def write(ses, log=None):
+    """Write ``<session>/summary.html``. Never raises; returns the path or None."""
+    try:
+        p = os.path.join(os.path.abspath(str(ses)), SUMMARY)
+        txt = build(ses, log=log)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(txt)
+        os.replace(tmp, p)
+        if log:
+            log(f"  [session summary] {p} ({len(txt) / 1e6:.1f} MB)")
+        return p
+    except Exception as e:                                       # noqa: BLE001
+        if log:
+            log(f"  [session summary] {os.path.basename(str(ses))}: not written ({type(e).__name__}: {e})")
+        return None
+
+
+def main(argv=None):
+    """bioscout plot session_summary SESSION [SESSION ...]   (folders holding session.yaml)"""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("-h", "--help"):
+        print(main.__doc__)
+        return 0 if argv else 2
+    bad = 0
+    for a in argv:
+        if not os.path.isfile(os.path.join(a, "session.yaml")):
+            print(f"[session summary] no session.yaml in {a}")
+            bad += 1
+            continue
+        bad += write(a, log=print) is None
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

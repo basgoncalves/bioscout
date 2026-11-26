@@ -15,6 +15,31 @@ All notable changes to BioScout are documented here.
 
 
 
+## 3.3.1 — 2026-11-26
+
+### Added
+- **`so_actuators` as a per-coordinate dict** in session.yaml, built per trial from the model and its ID:
+  a number = optimal force, `20pct` / `20%` = % of the trial's peak |ID|, `[force, min, max]` = own control
+  limits, `null` = no actuator, `default` / `controls` keys (`simulate/so_actuators.py: build_from_spec`).
+  File names and `percent_XX` still work.
+- **Hip ligaments in `bioscout.model.edit`** (`ops/passive.py`): `ligament`, `hip_ligaments` (iliofemoral
+  sup/inf, pubofemoral, ischiofemoral, ligamentum teres), `passive_torque`; `stiffness_factor` sets each PCSA
+  from measured stiffness (Hewitt 2002; J Pediatr Orthop 2007); refuses ligaments that can never load.
+- **Ligaments in the JCF contributions** (`split_ligaments`), ligament moments / forces / strains and the force
+  on the femur in AP / ML / vertical (`_LigamentForces.sto`).
+- **Session-level summary.html** (`bioscout plot session_summary`): iterations x trials, mean ± SD / overlay /
+  difference, JCF and moment stacks, muscle and ligament dynamics, EMG quality dots, dark mode.
+- **`bioscout simulate ceinms_emg`**: drop bad EMG channels (emg_quality.csv) from CEINMS's excitation generator;
+  `ceinms.emg_quality_drop` per iteration. Per-iteration CEINMS calibration bounds and `execution:` block.
+- User setting **`hide_opensim_output`** (default on): OpenSim's C++ output to the log, not the terminal.
+- GPK dev: `edit_model.ipynb` (path points, ligament variants GPK_v4_019a-f, validation), dev README.
+
+### Fixed
+- JointReaction got the model's Ligament columns in the forces file: JCF contributions blew up (~1e270).
+- One log per run; repeated geometry warning; pandas fragmentation warning.
+- Summary pages: Live Server injection, one-muscle muscle dynamics, full hover names, lazy redraw.
+- `[live] skipped: WinError 6` with the output redirected.
+
 ## 3.2.0 — 2026-11-17
 
 ### Added

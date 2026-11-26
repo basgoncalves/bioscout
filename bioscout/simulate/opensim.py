@@ -1148,7 +1148,8 @@ def run_ik(osim_modelPath=None, setup_xml=None, resultsDir=None):
         except Exception as e:
             print(f"[IK] warning: finalizeConnections: {e}")
 
-        ikTool = osim.InverseKinematicsTool(setup_xml)
+        with _osim_quiet_ctx():            # the constructor loads the setup's model -> printBasicInfo on the console
+            ikTool = osim.InverseKinematicsTool(setup_xml)
         ikTool.setModel(model)
 
         # --- NaN interpolation: fill missing marker data before IK ---
@@ -1701,7 +1702,8 @@ def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
     utils.save_pretty_xml(xml, setupXmlPath)
 
     # Reload tool from xml
-    idTool = osim.InverseDynamicsTool(setupXmlPath)
+    with _osim_quiet_ctx():                # the constructor loads the setup's model -> printBasicInfo on the console
+        idTool = osim.InverseDynamicsTool(setupXmlPath)
     idTool.printToXML(setupXmlPath)  # Print to XML again to ensure changes are saved
 
     # Run the inverse dynamics calculation
@@ -1887,7 +1889,8 @@ def run_ma(osim_modelPath=None, ik_output=None,
     maTool.printToXML(setup_xml)
 
     # Reload analysis from xml
-    maTool = osim.AnalyzeTool(setup_xml)
+    with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+        maTool = osim.AnalyzeTool(setup_xml)
     try:
         maTool.getModel().set_assembly_accuracy(_assembly_accuracy())
     except Exception:
@@ -2072,7 +2075,8 @@ def run_so(osim_modelPath=None, ik_output=None, grf_xml=None,
     utils.save_pretty_xml(xml, setup_xml)
     
     # run the Static Optimization
-    so_analyze_tool = osim.AnalyzeTool(setup_xml)
+    with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+        so_analyze_tool = osim.AnalyzeTool(setup_xml)
     original_cwd = os.getcwd()
 
     # The console log is deliberately terse now, but SO's per-frame optimiser
@@ -2172,6 +2176,40 @@ def free_condyle_hinges(osim_modelPath, suffix="_condylesfree"):
 
 
 @_quiet_console
+def _forces_without_ligaments(model_path, forces_path):
+    """The forces file JointReaction should read: without the model's Ligament columns (2026-11-26).
+
+    SO writes a column per model force, ligaments included. JointReaction maps the file's
+    columns onto the model's actuators, and the extra ligament columns corrupt that mapping:
+    with any muscle subset (the JCF contributions) the reaction loads blew up to ~1e180-1e270
+    at random frames (GPK_v4_019 H2R). Ligaments are computed from the pose anyway, so their
+    columns are dropped; returns the original path when there is nothing to drop."""
+    import xml.etree.ElementTree as _ET
+    try:
+        ligs = {e.get("name") for e in _ET.parse(model_path).getroot().iter("Ligament")}
+    except Exception:
+        return forces_path
+    if not ligs:
+        return forces_path
+    with open(forces_path, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    k = next(i for i, ln in enumerate(lines) if ln.strip().lower() == "endheader") + 1
+    cols = lines[k].split("\t") if "\t" in lines[k] else lines[k].split()
+    keep = [i for i, c in enumerate(cols) if c not in ligs]
+    if len(keep) == len(cols):
+        return forces_path
+    out = os.path.splitext(os.path.abspath(forces_path))[0] + "_noligcols.sto"
+    with open(out, "w", encoding="utf-8") as fh:
+        for ln in lines[:k]:
+            fh.write((f"nColumns={len(keep)}" if ln.lower().startswith("ncolumns") else ln) + "\n")
+        for ln in lines[k:]:
+            if not ln.strip():
+                continue
+            v = ln.split("\t") if "\t" in ln else ln.split()
+            fh.write("\t".join(v[i] for i in keep) + "\n")
+    return out
+
+
 def run_jra(osim_modelPath=None, ik_output=None,
          grf_xml=None, setup_xml=None, actuators=None,
          muscle_force_path=None, saveFileName=None):
@@ -2227,7 +2265,7 @@ def run_jra(osim_modelPath=None, ik_output=None,
     # Set other parameters as needed
     jr.setStartTime(initial_time)
     jr.setEndTime(final_time)
-    jr.setForcesFileName(os.path.abspath(muscle_force_path))
+    jr.setForcesFileName(os.path.abspath(_forces_without_ligaments(osim_modelPath, muscle_force_path)))
 
     # add to analysis tool
     analyzeTool_JR = create_analysis_tool(marker_trc = ik_output,
@@ -2244,7 +2282,8 @@ def run_jra(osim_modelPath=None, ik_output=None,
     # (portable), then reload so OpenSim resolves them against that dir.
     analyzeTool_JR.printToXML(setup_xml)
     relativise_setup_xml(setup_xml)
-    analyzeTool_JR = osim.AnalyzeTool(setup_xml)
+    with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+        analyzeTool_JR = osim.AnalyzeTool(setup_xml)
     # JRA's AnalyzeTool reloads the model from the setup XML, so the looser
     # assembly accuracy set elsewhere is lost -> the coupled (walker/Lerner) knee
     # trips SimTK's 1e-10 assembler tolerance and spams recoverable [error] lines.
@@ -2417,7 +2456,8 @@ def run_iaa(osim_modelPath=None, ik_output=None, grf_xml=None, actuators=None,
             os.remove(os.path.join(raw, f))
     log(f"[IAA] OpenSim InducedAccelerations {t0:.3f}-{t1:.3f} s, {constraint} contact on "
         + ", ".join(f"{b}" for b in cons.values()) + f" (>{force_threshold:g} N), potentials x SO forces")
-    tool = osim.AnalyzeTool(setup_xml)
+    with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+        tool = osim.AnalyzeTool(setup_xml)
     try:
         tool.getModel().set_assembly_accuracy(_assembly_accuracy())
     except Exception:
@@ -2904,7 +2944,8 @@ def run_cmc(osim_modelPath=None, ik_output=None, grf_xml=None, emg_file=None, ac
         if setup_xml and os.path.exists(setup_xml):
             # Use existing CMC setup file
             try:
-                tool = osim.CMCTool(setup_xml)
+                with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+                    tool = osim.CMCTool(setup_xml)
                 # Do NOT setModel() here: CMCTool(setup) already built its model
                 # WITH force_set_files applied; replacing it would silently drop
                 # the residual/reserve actuators. The setup's <model_file> rules.
@@ -2993,7 +3034,8 @@ def run_energetics(osim_modelPath=None, ik_output=None, muscle_activations=None,
         # ------------------------------------------------------------------ #
         if setup_xml and os.path.exists(setup_xml):
             try:
-                tool = osim.AnalyzeTool(setup_xml)
+                with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+                    tool = osim.AnalyzeTool(setup_xml)
                 tool.setResultsDir(results_dir)
                 original_cwd = os.getcwd()
                 try:
@@ -3140,7 +3182,8 @@ def run_body_kinematics(osim_modelPath=None, ik_output=None, bodies=None, setup_
         if setup_xml and os.path.exists(setup_xml):
             # Use existing Body Kinematics setup file
             try:
-                tool = osim.AnalyzeTool(setup_xml)
+                with _osim_quiet_ctx():        # constructor loads the model -> printBasicInfo
+                    tool = osim.AnalyzeTool(setup_xml)
                 model = _quiet_model(osim_modelPath)
                 tool.setModel(model)
                 tool.run()

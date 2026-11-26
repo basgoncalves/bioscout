@@ -26,7 +26,8 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
                   smoothing=None, filter_hz=None,
                   jcf=False, jcf_joints=("hip_r", "hip_l", "knee_r", "knee_l"),
                   compare=True, plot=True, ceinms_compat=False,
-                  theta_file=None, verbose=True) -> Dict[str, object]:
+                  theta_file=None, titin=False, jcf_weight=None,
+                  out_name=None, verbose=True) -> Dict[str, object]:
     """Solve a trial and write every output into ``<trial>/mew/``.
 
     Returns a dict with the result, the paths written, the comparison tables and
@@ -37,6 +38,9 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     """
     trial_dir = os.path.abspath(str(trial_dir))
     out_dir = output_dir(trial_dir)
+    if out_name:        # side-by-side variants: muscle_forces/mew_<out_name>/
+        out_dir = os.path.join(os.path.dirname(out_dir), f"mew_{out_name}")
+        os.makedirs(out_dir, exist_ok=True)
     found = discover_trial(trial_dir)
     sess = read_session_yaml(trial_dir)
     body_mass = mass if mass is not None else sess.get("body_mass")
@@ -51,7 +55,8 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     ma = analyser_from_trial_dir(trial_dir, model, height=height, mass=body_mass,
                                  theta_file=theta_file)
     result = ma.run(tier=Tier(tier) if tier is not None else None,
-                    smoothing=smoothing, filter_hz=filter_hz)
+                    smoothing=smoothing, filter_hz=filter_hz,
+                    titin=titin, jcf_weight=jcf_weight)
     say(f"      {result.summary()}")
     for w in result.provenance.warnings:
         say(f"      ! {w}")
