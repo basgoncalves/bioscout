@@ -103,7 +103,9 @@ class Mew:
             weights: Optional[SolverWeights] = None,
             smoothing: Optional[float] = None, filter_hz: Optional[float] = None,
             emg_delay=0.045, emg_gains=None, titin=False,
-            jcf_weight: Optional[float] = None) -> MuscleForceResult:
+            jcf_weight: Optional[float] = None, passive: bool = True,
+            max_reserve: Optional[float] = None,
+            emg_weight: Optional[float] = None) -> MuscleForceResult:
         """Solve the trial at the highest supported tier (or a pinned one).
 
         Two independent smoothing controls, because they are genuinely different
@@ -145,6 +147,8 @@ class Mew:
 
         if jcf_weight is not None:
             w = replace(w, zeta=float(jcf_weight))
+        if emg_weight is not None:                  # SolverWeights.gamma (EMG tracking), tier 2/3
+            w = replace(w, gamma=float(emg_weight))
         from .titin import as_titin
         titin_model = as_titin(titin)
 
@@ -221,7 +225,8 @@ class Mew:
         dt = float(np.median(np.diff(times))) if len(times) > 1 else None
         bw = sub.mass * 9.80665 if getattr(sub, "mass", None) else None
         sol = FrameSolver(mtu, w, titin=titin_model, dofs=dofs,
-                          body_weight=bw).solve(l_mt, v_mt, R, M,
+                          body_weight=bw, passive=passive,
+                          max_reserve=max_reserve).solve(l_mt, v_mt, R, M,
                                         a_emg=a_emg, emg_mask=emg_mask,
                                         a_prior=a_prior, dt=dt)
         if sol.n_failed:

@@ -10,20 +10,23 @@ For the subtree S below a joint (its child body and everything further out):
               - sum (r - P) x F_external/muscles - T_external
 
 with the muscle forces from static optimisation applied at the path points
-along the straight segments of each path (wrapping changes the line of action
-a little near the wrap surface; it is not modelled here). Coordinate
+along the straight segments of each path. Where a path wraps over a cylinder
+or sphere, the two neighbouring path points are pulled toward the tangent
+points instead of toward each other, and the wrap object's body takes the
+tension at both tangent points (the frictionless contact force), as OpenSim's
+GeometryPath does. Coordinate
 actuators (reserves) act along the joint's own axes, not as reactions, so they
 are left out, as OpenSim's reactions do.
 """
 import os
 import numpy as np
 from .model import Model, Kinematics
-from .muscles import read_muscles
+from .muscles import read_muscles, read_ligaments, ligament_tension, force_nodes, Paths
 from .io import read_sto, write_mot
 from . import id as idtool
 
 
-def _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot=None, cutoff=6.0, log=print):
+def _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot=None, cutoff=6.0, log=print, wrapping=True):
     """Everything that does not depend on which muscles pull: kinematics, every body's inertial
     and gravity wrench, the external loads, and each muscle's force on each body it attaches to."""
     model = model_path if isinstance(model_path, Model) else Model(model_path)
@@ -39,6 +42,10 @@ def _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot=None, cuto
         raise ValueError("the muscle forces and the joint angles do not overlap in time")
     mus = [mu for mu in read_muscles(osim) if mu["name"] in fc]
     log(f"[jra] {n} frames, {len(mus)} muscles with forces, {len(model.joints)} joints")
+    # OpenSim Ligaments (2026-11-27): passive path forces of the model, applied like a muscle's tension.
+    # Their tension is computed from the pose (as OpenSim's JointReaction does) -- a forces-file column
+    # with the ligament's name is NOT used, the same rule as run_jra's _forces_without_ligaments.
+    ligs = read_ligaments(osim)
 
     kin = Kinematics(model, [])
     names, C, R = idtool._body_state(model, Q, t, kin)
@@ -82,29 +89,72 @@ def _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot=None, cuto
             apply(bidx[f["body"]], F, P, T)
 
     TB = kin.bodies(Q)
-    mpull = {}                                    # muscle -> [(body, force on it (n,3), at point (n,3))]
+    lforce = {}
+    if ligs:
+        P = Paths.__new__(Paths); P.m, P.mus, P.kin, P.names = model, ligs, kin, [x["name"] for x in ligs]
+        Ls = P.lengths(Q)
+        for k, lg in enumerate(ligs):
+            lforce[lg["name"]] = ligament_tension(lg, Ls[:, k])
+        log(f"[jra] {len(ligs)} ligaments, peak tension {max(v.max() for v in lforce.values()):.0f} N")
+    mpull = {}                                    # muscle -> [(body, force on it (n,3), its moment about ground (n,3))]
     gpt = lambda b, loc: TB[b][1] + (TB[b][0] @ loc)
-    for mu in mus:
-        Fmag = np.interp(t, tf, fd[:, fc.index(mu["name"])])
-        X = [gpt(b, loc) for b, loc in mu["pts"]]
+    nwrapped = 0
+    for mu in mus + ligs:
+        Fmag = lforce[mu["name"]] if mu["name"] in lforce else np.interp(t, tf, fd[:, fc.index(mu["name"])])
+        X = [np.broadcast_to(gpt(b, loc), (n, 3)) for b, loc in mu["pts"]]
+        if mu["wraps"] and wrapping:
+            # the wrapped path, pose by pose: every node is pulled along its straight neighbours only
+            wb = [(np.broadcast_to(TB[w["body"]][0], (n, 3, 3)), np.broadcast_to(TB[w["body"]][1], (n, 3))) for w in mu["wraps"]]
+            acc = {}                                                            # body -> [force dir sum, moment arm sum]
+            for f in range(n):
+                frames = [(lambda x, Rb=Rb[f], pb=pb[f], w=w: w["R"].T @ (Rb.T @ (x - pb) - w["t"]),
+                           lambda x, Rb=Rb[f], pb=pb[f], w=w: pb + Rb @ (w["t"] + w["R"] @ x))
+                          for (Rb, pb), w in zip(wb, mu["wraps"])]
+                nodes = force_nodes(mu, [x[f] for x in X], frames)
+                for i, (P, b, _arc) in enumerate(nodes):
+                    if b not in bidx:
+                        continue
+                    d = np.zeros(3)
+                    if i + 1 < len(nodes) and not _arc:                         # straight to the next node
+                        u = nodes[i + 1][0] - P; d += u / max(np.linalg.norm(u), 1e-9)
+                    if i > 0 and not nodes[i - 1][2]:                           # straight from the previous node
+                        u = nodes[i - 1][0] - P; d += u / max(np.linalg.norm(u), 1e-9)
+                    a = acc.setdefault(bidx[b], [np.zeros((n, 3)), np.zeros((n, 3))])
+                    a[0][f] += d; a[1][f] += np.cross(P, d)
+            nwrapped += 1
+            for b, (D, M) in acc.items():
+                mpull.setdefault(mu["name"], []).append((b, Fmag[:, None] * D, Fmag[:, None] * M))
+            continue
         U = [X[i + 1] - X[i] for i in range(len(X) - 1)]
         U = [u / np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-9) for u in U]
         for i, (b, _) in enumerate(mu["pts"]):
             if b not in bidx:
                 continue
             d = (U[i] if i < len(U) else 0) - (U[i - 1] if i > 0 else 0)       # tension pulls toward both neighbours
-            mpull.setdefault(mu["name"], []).append((bidx[b], Fmag[:, None] * d, X[i]))
-    return dict(model=model, t=t, n=n, bidx=bidx, TB=TB, Fm=Fm, Mm=Mm, mpull=mpull)
+            F = Fmag[:, None] * d
+            mpull.setdefault(mu["name"], []).append((bidx[b], F, np.cross(X[i], F)))
+    if nwrapped:
+        log(f"[jra] {nwrapped} muscles follow their wrap objects")
+    return dict(model=model, t=t, n=n, bidx=bidx, TB=TB, Fm=Fm, Mm=Mm, mpull=mpull, ligaments=set(lforce))
 
 
-def _with_muscles(st, keep):
-    """Body wrenches with only the muscles in `keep` pulling (None = all)."""
+#: run_subsets tag whose set is computed with the model's Ligaments switched off (the ligament split)
+NO_LIGAMENTS = "__no_ligaments__"
+
+
+def _with_muscles(st, keep, ligaments=True):
+    """Body wrenches with only the muscles in `keep` pulling (None = all). The model's Ligaments
+    always pull (they are passive, like in every OpenSim JointReaction run) unless ligaments=False."""
     Fm, Mm = st["Fm"].copy(), st["Mm"].copy()
+    ligs = st.get("ligaments", set())
     for name, parts in st["mpull"].items():
-        if keep is not None and name not in keep:
+        if name in ligs:
+            if not ligaments:
+                continue
+        elif keep is not None and name not in keep:
             continue
-        for b, F, P in parts:
-            Fm[:, b] -= F; Mm[:, b] -= np.cross(P, F)
+        for b, F, M in parts:
+            Fm[:, b] -= F; Mm[:, b] -= M
     return Fm, Mm
 
 
@@ -134,8 +184,9 @@ def _joint_table(st, Fm, Mm):
     return cols, np.column_stack(out), Fs
 
 
-def run(model_path, coords_mot, forces_sto, loads_xml, out_sto, loads_mot=None, cutoff=6.0, log=print):
-    st = _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot, cutoff, log)
+def run(model_path, coords_mot, forces_sto, loads_xml, out_sto, loads_mot=None, cutoff=6.0, log=print, wrapping=True):
+    """wrapping=False: straight lines between path points (the wrap objects ignored), as before 2026-11-26."""
+    st = _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot, cutoff, log, wrapping)
     cols, data, Fs = _joint_table(st, *_with_muscles(st, None))
     write_mot(out_sto, cols, data, name="Joint Reaction Loads", degrees=False)
     try:
@@ -147,15 +198,16 @@ def run(model_path, coords_mot, forces_sto, loads_xml, out_sto, loads_mot=None, 
     return st["t"], cols
 
 
-def run_subsets(model_path, coords_mot, forces_sto, loads_xml, subsets, loads_mot=None, cutoff=6.0, log=print):
+def run_subsets(model_path, coords_mot, forces_sto, loads_xml, subsets, loads_mot=None, cutoff=6.0, log=print, wrapping=True):
     """The joint reaction loads with only some muscles pulling, for many muscle sets at once:
     {tag: set of muscle names} -> {tag: (cols, data)}, each exactly what run() would write with
     the other muscles' forces set to zero. The loads are linear in the muscle forces, so the
     kinematics, inertia and external loads are computed once and each set only adds its muscles."""
-    st = _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot, cutoff, log)
+    st = _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot, cutoff, log, wrapping)
     out = {}
     for tag, keep in subsets.items():
-        cols, data, _ = _joint_table(st, *_with_muscles(st, set(keep)))
+        lig = not str(tag).startswith(NO_LIGAMENTS)
+        cols, data, _ = _joint_table(st, *_with_muscles(st, set(keep), ligaments=lig))
         out[tag] = (cols, data)
     log(f"[jra] {len(out)} muscle sets from one pass")
     return out

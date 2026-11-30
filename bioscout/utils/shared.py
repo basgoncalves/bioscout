@@ -37,18 +37,20 @@ _CURRENT_TRIAL = None
 _PENDING_HEADER = None      # a trial header printed before the run log existed
 
 
-def trial_header(trial_path):
-    """Once per trial and command: a blank line, ``[<trial>]: path -> <trial folder>``
-    and a blank line, so every line after it belongs to that trial (no [trial]
-    prefix needed) and the folder is one click away in the log."""
+def trial_header(trial_path, out=None, label=None):
+    """Once per trial and output folder: ``[<trial>] <step> -> <output folder>`` and a blank
+    line, so every line after it belongs to that trial (no [trial] prefix needed) and the
+    folder the step writes is one click away. ``out``: the step's folder (default the trial
+    folder); a new step in another folder of the same trial gets its own line."""
     global _CURRENT_TRIAL, _PENDING_HEADER
     try:
         p = os.path.abspath(str(trial_path))
         name = os.path.basename(os.path.normpath(p))
-        if name == _CURRENT_TRIAL:
+        o = os.path.abspath(str(out)) if out else p
+        if (name, o) == _CURRENT_TRIAL:
             return
-        _CURRENT_TRIAL = name
-        line = f"[{name}] -> {p}\n"
+        _CURRENT_TRIAL = (name, o)
+        line = f"[{name}] {label + ' ' if label else ''}-> {o}\n"
         if _LOG_STARTED:
             print(line, flush=True)                          # run log (+ console when it passes the filter)
             if _SAVED_STREAMS is not None:                   # console filtered: show it there too
@@ -79,7 +81,7 @@ def print_to_log(message, terminal=None, trial=None):
 
     timestamp = time.strftime('%d.%m.%Y_%H:%M:%S', time.localtime()) + f":{int((time.time() % 1) * 1000):03d}"
     # no [trial] prefix while that trial's header (trial_header) is the last one shown
-    prefix = f'[{trial}] ' if trial and trial != _CURRENT_TRIAL else ''
+    prefix = f'[{trial}] ' if trial and trial != (_CURRENT_TRIAL[0] if _CURRENT_TRIAL else None) else ''
 
     with open(os.path.join(code_dir, 'log.txt'), 'a', encoding='utf-8') as log_file:
         log_file.write(f'{timestamp}: {prefix}{message}\n')
@@ -367,7 +369,7 @@ def ensure_logging(name="bioscout", log_dir=None):
     """Start file logging ONCE per process (idempotent).
 
     Called automatically whenever a Project or Analyse/Trial is created, so any
-    bioscout run writes ``<project>/logs/bioscout_<timestamp>.log`` without the
+    a bioscout command writes ``<project>/logs/bioscout_<timestamp>.log`` without the
     caller doing anything. No-op if logging was already started (e.g. an explicit
     ``start_logging`` or the CLI). Returns the log handle, or None if already on.
 

@@ -46,5 +46,7 @@ notebook's `EDITS`; see the folder's `README.md`, written by the notebook). Vali
 `GPK_v4_018_1_moment_arms.png` against 018. Watch for the wrap surface swallowing a moved point (step in the curve).
 
 
-## v4_020_patella_smooth (planned)
-GPK_v4_019 + smoothed patella kinematics (`fem_pat` tilt and translations refit; the piecewise-linear tilt causes kinked quadriceps moment arms). Build after 019 is final. Details: `v4_020_patella_smooth/CHANGES.md`.
+## GPK_v4_020 / 020b — patella kinematics (`v4_020/`, 2026-11-27 / 2026-11-30)
+- **020:** GPK_v4_019f_k1 + smoothed patella kinematics (`fem_pat` tilt and translations refit; the piecewise-linear tilt kinked the quadriceps moment arms). Script `make_020.py`; testing on H2R (`gpk_v4_020`, 1 N·m reserves).
+- **020b:** 020 + quadratic patella correction fitted so vasti/RF knee moment arms match ChenFranklin2024 (RMSE 7–8 → 1–2.4 mm). Scripts `make_020b.py`, `fit_020b.py`.
+- Details: `v4_020/README.md`.

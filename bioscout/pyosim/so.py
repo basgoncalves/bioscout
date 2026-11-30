@@ -47,9 +47,12 @@ def f_velocity(v):                     # v: fibre velocity / (vmax * lopt), shor
 
 
 def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, cutoff=6.0, log=print, prefix="SO",
-        passive=False):
+        passive=False, muscle_weights=None):
     """passive=False (default) matches OpenSim's StaticOptimization, which applies only the active
-    fibre force a * F0 * fl * fv * cos(pennation); True adds the passive fibre force on top."""
+    fibre force a * F0 * fl * fv * cos(pennation); True adds the passive fibre force on top.
+    muscle_weights: {name or name prefix: w} -> cost sum(w * a^2) instead of sum(a^2), e.g.
+    {"iliacus": 5, "psoas": 5} to make the hip flexors 5x more expensive (default w = 1).
+    An exact name wins over a prefix; prefixes match both sides (iliacus_r, iliacus_l)."""
     model = model_path if isinstance(model_path, Model) else Model(model_path)
     osim = model_path if isinstance(model_path, str) else getattr(model, "path", None)
     paths = Paths(model, osim)
@@ -63,6 +66,8 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
     # coordinates to satisfy: every non-locked coordinate a muscle or an actuator can move
     acts_on = {c for c, *_ in act.values()}
     names_c = [c for c in model.free if not model.coords[c].locked]
+    if model.weld_locked:
+        log(f"[so] closed-loop coordinates held at default, left to the constraint: {', '.join(model.weld_locked)}")
     L, R = paths.moment_arms(Q, names_c)                         # (n, M), (n, C, M)
     R_all = R
     moves = (np.abs(R).max(axis=(0, 2)) > 1e-4) | np.array([c in acts_on for c in names_c])
@@ -100,14 +105,26 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
     lb = np.concatenate([np.full(len(mus), 0.01), [max(act[a][2], -1e3) for a in an]])
     ub = np.concatenate([np.ones(len(mus)), [min(act[a][3], 1e3) for a in an]])
     log(f"[so] {len(t)} frames, {len(mus)} muscles, {len(an)} actuators, {len(coords)} coordinates")
+    w = np.ones(len(mus) + len(an))
+    for k, m in enumerate(mus):
+        mw = muscle_weights or {}
+        if m["name"] in mw:
+            w[k] = float(mw[m["name"]])
+        else:
+            hit = [p for p in mw if m["name"].startswith(p)]
+            if hit:
+                w[k] = float(mw[max(hit, key=len)])
+    if muscle_weights:
+        log("[so] weighted muscles: " + ", ".join(f"{m['name']} x{w[k]:g}" for k, m in enumerate(mus) if w[k] != 1))
     n = len(t); X = np.zeros((n, len(mus) + len(an))); x = np.full(len(mus) + len(an), 0.05); x[len(mus):] = 0
-    viol = np.zeros(n)
+    viol = np.zeros(n); failed = 0
     for i in range(n):
         A = np.hstack([R[i] * Fa[i][None], A_c]); b = tau[i] - R[i] @ Fp[i]
-        res = minimize(lambda z: z @ z, x, jac=lambda z: 2 * z, method="SLSQP", bounds=list(zip(lb, ub)),
+        res = minimize(lambda z: z @ (w * z), x, jac=lambda z: 2 * w * z, method="SLSQP", bounds=list(zip(lb, ub)),
                        constraints=[{"type": "eq", "fun": lambda z: A @ z - b, "jac": lambda z: A}],
                        options={"maxiter": 200, "ftol": 1e-8})
         x = np.clip(res.x, lb, ub); X[i] = x; viol[i] = np.abs(A @ x - b).max()
+        failed += not res.success
         if i % 50 == 0:
             log(f"[so] frame {i + 1}/{n}")
     forces = X[:, :len(mus)] * Fa + Fp
@@ -120,4 +137,6 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
               np.column_stack([t, acts, X[:, len(mus):]]), name="Static Optimization", degrees=False)
     bad = int((viol > 1.0).sum())
     log(f"[so] done; moments matched to {np.median(viol):.3f} N·m median" + (f", {bad} frames off by > 1 N·m (raise the reserves)" if bad else ""))
+    if failed:
+        log(f"[so] WARNING: the optimiser did not converge in {failed}/{n} frames")
     return t, [m["name"] for m in mus], forces, acts

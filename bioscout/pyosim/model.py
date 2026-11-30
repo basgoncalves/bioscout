@@ -267,9 +267,47 @@ class Model:
             if todo and not any(self._body_of(j.parent) in known for j in todo):
                 raise ValueError("joint tree is not connected to ground")
         self.joints = order
+        # closed loops made by a WeldConstraint (GPK/Lerner knee: lateral condyle welded to the tibial
+        # plateau that hangs off the medial condyle). pyosim has no constraint solver, so the
+        # coordinates inside such a loop are held at their default value -- what OpenSim's IK gives
+        # for GPK (0) -- and left out of IK, ID balancing and SO, as in OpenSim, where the
+        # constraint carries their generalised force.
+        self.weld_locked = self._weld_loop_coords(cs)
+        for n in self.weld_locked:
+            self.coords[n].locked = True
         # free coordinates = the ones IK solves for
         self.free = [n for n in self.coord_order
                      if not self.coords[n].locked and self.coords[n].coupled is None]
+
+    def _weld_loop_coords(self, cs):
+        parent = {}                                  # child body -> (parent body, coordinate names)
+        for j in self.joints:
+            parent[self._body_of(j.child)] = (self._body_of(j.parent), [c.name for c in j.coords])
+
+        def chain(b):
+            out = []
+            while b in parent:
+                out.append(b); b = parent[b][0]
+            return out + [b]
+
+        def body(path, el):
+            name = (path or "").strip().split("/")[-1]
+            for f in el.iter("PhysicalOffsetFrame"):
+                if f.get("name") == name:
+                    return (f.findtext("socket_parent") or "").strip().split("/")[-1]
+            return name
+
+        loop = []
+        for w in (cs if cs is not None else []):
+            if w.tag != "WeldConstraint" or (w.findtext("isEnforced") or "true").strip() == "false":
+                continue
+            a = chain(body(w.findtext("socket_frame1"), w)); b = chain(body(w.findtext("socket_frame2"), w))
+            common = next((x for x in a if x in b), None)
+            if common is None:
+                continue
+            for c in a[:a.index(common)] + b[:b.index(common)]:
+                loop += [n for n in parent[c][1] if n not in loop]
+        return loop
 
     def load_markerset(self, path):
         """Replace the model's markers by a MarkerSet .xml (as Scale / the GUI 'Load markers' do)."""

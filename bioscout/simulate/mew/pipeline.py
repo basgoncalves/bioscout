@@ -27,14 +27,14 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
                   jcf=False, jcf_joints=("hip_r", "hip_l", "knee_r", "knee_l"),
                   compare=True, plot=True, ceinms_compat=False,
                   theta_file=None, titin=False, jcf_weight=None,
-                  out_name=None, verbose=True) -> Dict[str, object]:
+                  out_name=None, passive=True, max_reserve=None, emg_weight=None, verbose=True, jra_engine="pyosim") -> Dict[str, object]:
     """Solve a trial and write every output into ``<trial>/mew/``.
 
     Returns a dict with the result, the paths written, the comparison tables and
-    the JCF report. Joint contact forces need bioscout + opensim importable;
-    without them the muscle forces are still written and ``jcf_error`` says why
-    that step was skipped -- a missing OpenSim must never cost you the part that
-    did work.
+    the JCF report. Joint contact forces come from ``bioscout.pyosim.jra`` (pure
+    Python, no OpenSim) unless ``jra_engine="opensim"`` asks for OpenSim's
+    JointReaction. If that step fails the muscle forces are still written and
+    ``jcf_error`` says why.
     """
     trial_dir = os.path.abspath(str(trial_dir))
     out_dir = output_dir(trial_dir)
@@ -56,7 +56,8 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
                                  theta_file=theta_file)
     result = ma.run(tier=Tier(tier) if tier is not None else None,
                     smoothing=smoothing, filter_hz=filter_hz,
-                    titin=titin, jcf_weight=jcf_weight)
+                    titin=titin, jcf_weight=jcf_weight, passive=passive,
+                    max_reserve=max_reserve, emg_weight=emg_weight)
     say(f"      {result.summary()}")
     for w in result.provenance.warnings:
         say(f"      ! {w}")
@@ -141,12 +142,12 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
 
         # ---- 4. run the analysis -----------------------------------------
         if jcf_error is None:
-            say("\n[4/4] running JointReaction (needs opensim + bioscout)")
+            say(f"\n[4/4] joint reaction loads ({jra_engine})")
             try:
                 jra_path = _jcf.run_joint_reaction(
                     model=ma.subject.model, kinematics=found["kinematics"],
                     grf_xml=found.get("grf_xml"), forces_file=jra_forces,
-                    out_dir=out_dir, verbose=verbose)
+                    out_dir=out_dir, verbose=verbose, engine=jra_engine)
                 written.append(jra_path)
                 say(f"      wrote {os.path.relpath(jra_path, trial_dir)}")
                 for joint in jcf_joints:
@@ -175,6 +176,7 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
         "filter_hz": result.provenance.weights.get("filter_hz"),
         "files": [os.path.relpath(p, trial_dir) for p in written],
         "jcf": jcf_report,
+        "jra_engine": jra_engine if jcf else None,
         "jcf_error": jcf_error,
         "warnings": result.provenance.warnings,
     }

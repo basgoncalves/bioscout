@@ -49,7 +49,7 @@ const MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle
 const MA_COORDS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle"];
 export const MA_COLORS = { hip_flexion: "#1f77b4", hip_adduction: "#2ca02c", hip_rotation: "#9467bd", knee_angle: "#d62728", ankle_angle: "#ff7f0e", subtalar_angle: "#8c564b" };
 const KEY_MUSCLES = ["glmax1", "glmed1", "iliacus", "addlong", "recfem", "vaslat", "vasmed", "bflh", "semiten", "gasmed", "soleus", "tibant"];
-export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "" } = {}) {
+export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "", emgQuality = {} } = {}) {
   const S = (n) => (files[n] ? readSto(files[n]) : null);
   const ik = S("joint_angles.mot") || S("ik.mot"); if (!ik) return null;
   const id = S("inverse_dynamics.sto"), grf = S("grf.mot"), err = S("ik_marker_errors_all.sto");
@@ -57,6 +57,8 @@ export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "" } 
   const tk = ik.t, inWin = id && id.t.length > 2 ? (x) => x >= id.t[0] - 1e-9 && x <= id.t[id.t.length - 1] + 1e-9 : () => true;
   const t = tk.filter(inWin).length > 2 ? tk.filter(inWin) : tk, t0 = t[0], t1 = t[t.length - 1], bw = mass ? mass * 9.81 : 0;
   const D = { t: r3(t), mass, sides: {}, methods: {} };
+  // every IK coordinate (deg, or m for translations), for the session page's joint kinematics tick boxes
+  D.kin = Object.fromEntries(ik.cols.filter((c) => c !== "time").map((c) => [c, r3(interp(tk, ik.col(c), t))]));
   if (grf) {
     const keep = grf.t.map((x, i) => (x >= t0 && x <= t1 ? i : -1)).filter((i) => i >= 0), step = Math.max(1, Math.ceil(keep.length / 600)), idx = keep.filter((_, j) => j % step === 0);
     D.grf = { t: r3(idx.map((i) => grf.t[i])), plates: grf.cols.filter((c) => /_vy$/.test(c) && !/moment/.test(c))
@@ -67,7 +69,11 @@ export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "" } 
     D.res = { t: r3(id.t), F: f.map((c) => ({ name: c.replace(/^pelvis_|_force$/g, ""), y: r3(id.col(c).map((v) => (bw ? 100 * v / bw : v))) })), M: m.map((c) => ({ name: c.replace(/^pelvis_|_moment$/g, ""), y: r3(id.col(c)) })) };
   }
   const LIG = S("_LigamentMoments.sto");
-  const methods = METHODS.map((me) => ({ ...me, F: S(me.force), J: S(me.jra), C: S(me.contrib), Mc: me.mom ? S(me.mom) : null }));
+  // mew variants (muscle_forces/mew_<name>, files "<key>__forces.sto" ...) are methods of their own
+  const VAR = [...new Set(Object.keys(files).map((n) => (n.match(/^(mew_[^.]+?)__forces\.sto$/) || [])[1]).filter(Boolean))].sort()
+    .map((k) => ({ key: k, label: "MEW " + k.slice(4), act: k + "__activations.sto", force: k + "__forces.sto", passive: k + "__forces_passive.sto",
+                   jra: "jra_" + k + ".sto", contrib: "jra_" + k + "_contrib.sto" }));
+  const methods = [...METHODS, ...VAR].map((me) => ({ ...me, F: S(me.force), J: S(me.jra), C: S(me.contrib), Mc: me.mom ? S(me.mom) : null }));
   for (const me of methods) D.methods[me.key] = { label: me.label, ok: !!(me.F || me.J) };
   const bp = S("body_positions.sto");
   if (bp) {                                                      // body origins in ground, for the 3D view
@@ -171,6 +177,7 @@ export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "" } 
       if (col) {
         if (!envCache[col]) { const e = emgEnvelope(emg.col(col), emg.t); const srt = Array.from(e).sort((x, y) => x - y), top = srt[Math.floor(0.995 * (srt.length - 1))] || 1; envCache[col] = Array.from(e, (v) => Math.min(1, v / top)); }
         o.emg = r3(interp(emg.t, envCache[col], t)); o.channel = ch;
+        const q = (emgQuality || {})[ch]; if (q && q.label) o.quality = q.label;
       }
       return o;
     });
@@ -289,7 +296,7 @@ details.sec>summary{margin:22px 0 4px}details.sec h2{margin:0}
 <main>
 <details class="sec" open><summary><h2>1 · Ground reaction force</h2></summary>
 <div class="row"><div class="p" id="grf" style="height:240px"></div></div></details>
-<details class="sec" open><summary><h2>2 · Joint angles <span class="sub">(marker RMSE = inverse-kinematics error of the markers around each joint)</span></h2></summary>
+<details class="sec" open><summary><h2>2 · Joint kinematics <span class="sub">(marker RMSE = inverse-kinematics error of the markers around each joint)</span></h2></summary>
 <div class="row r3"><div class="p" id="ang_hip"></div><div class="p" id="ang_knee"></div><div class="p" id="ang_ankle"></div></div></details>
 <details class="sec" open><summary><h2>3 · Pelvis residuals <span class="sub">(what the model could not explain; forces ideally within ±5 % BW)</span></h2></summary>
 <div class="row r2"><div class="p" id="resF"></div><div class="p" id="resM"></div></div></details>
@@ -375,6 +382,16 @@ function hookCursor(id) { const gd = document.getElementById(id); if (!gd || gd.
 // folded sections: plots inside get their size back when opened
 document.querySelectorAll("details.sec").forEach((d) => d.addEventListener("toggle", () => { if (d.open) d.querySelectorAll(".p").forEach((gd) => { try { Plotly.Plots.resize(gd); } catch {} }); }));
 document.addEventListener("click", (e) => { const pop = document.getElementById("pop"); if (pop.style.display === "block" && !pop.contains(e.target)) pop.style.display = "none"; });
+// agreement of a curve (x, y) with a reference (xr, yr): the reference is interpolated onto x over the shared time;
+// RMSE in the plot's units, r² = squared Pearson correlation (shape agreement)
+function fit(xr, yr, x, y) { if (!xr || !yr || !x || !y) return null; const a = [], b = []; let j = 0;
+  for (let i = 0; i < x.length; i++) { const xi = x[i]; if (y[i] == null || xi < xr[0] || xi > xr[xr.length - 1]) continue;
+    while (j < xr.length - 2 && xr[j + 1] < xi) j++; const d = xr[j + 1] - xr[j], w = d ? (xi - xr[j]) / d : 0, v = yr[j] + w * (yr[j + 1] - yr[j]);
+    if (v == null || isNaN(v)) continue; a.push(y[i]); b.push(v); }
+  const n = a.length; if (n < 3) return null; const ma = a.reduce((p, q) => p + q, 0) / n, mb = b.reduce((p, q) => p + q, 0) / n;
+  let se = 0, sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { const da = a[i] - ma, db = b[i] - mb; se += (a[i] - b[i]) ** 2; sab += da * db; saa += da * da; sbb += db * db; }
+  return { rmse: Math.sqrt(se / n), r2: saa && sbb ? sab * sab / (saa * sbb) : 0 }; }
+const fitTxt = (f) => (f ? " (RMSE " + (Math.abs(f.rmse) < 10 ? f.rmse.toFixed(2) : f.rmse.toFixed(0)) + ", r² " + f.r2.toFixed(2) + ")" : "");
 function draw() {
   const t = D.t, S = D.sides[st.side], ms = methods();
   document.getElementById("info").textContent = \`\${D.mass ? D.mass + " kg · " : ""}\${t[0]}–\${t[t.length - 1]} s\`;
@@ -388,18 +405,20 @@ function draw() {
     P("resM", D.res.M.map((s) => ({ x: D.res.t, y: s.y, name: s.name, mode: "lines" })), lay("Pelvis residual moments", "N·m")); }
   for (const j of ["hip", "knee", "ankle"]) { const o = S.joints[j];
     const iv = D.invivo && (!D.invivo.side || D.invivo.side === st.side) ? D.invivo.joints[j] : null;
-    P("jcf_" + j, ms.filter((k) => o.m[k] && o.m[k].jcf).map((k) => ({ x: t, y: o.m[k].jcf, name: D.methods[k].label, mode: "lines", line: { color: MC[k], width: 2 } }))
+    P("jcf_" + j, ms.filter((k) => o.m[k] && o.m[k].jcf).map((k) => ({ x: t, y: o.m[k].jcf, name: D.methods[k].label + (iv ? fitTxt(fit(iv.t, iv.y, t, o.m[k].jcf)) : ""), mode: "lines", line: { color: MC[k], width: 2 } }))
       .concat(iv ? [{ x: iv.t, y: iv.y, name: "in vivo", mode: "lines", line: { color: FG, width: 2.5, dash: "dash" } }] : []), lay(\`\${j} contact force (resultant)\`, U.f)); }
   // 5: per joint, moment (left) and contact force (right); one method = stacked groups + total, compare = totals
   document.getElementById("contribNote").textContent = ms.length > 1 ? "(compare: the totals of each method; pick one method for the muscle groups stacked)" : "(stacked by muscle group; below 0 = acts against; black = inverse dynamics / |JCF|)";
   for (const j of ["hip", "knee", "ankle"]) { const o = S.joints[j]; let tr = [];
-    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.momGroups || {}, "m"); }
-    else for (const k of ms) { const r = o.m[k] || {}; if (r.momTotal) tr.push({ x: t, y: r.momTotal, name: D.methods[k].label + " muscles", mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
+    const iv = D.invivo && (!D.invivo.side || D.invivo.side === st.side) ? D.invivo.joints[j] : null, jf = (y) => (iv && y ? fitTxt(fit(iv.t, iv.y, t, y)) : "");
+    const mf = (k) => { const r = o.m[k] || {}; return o.idMoment && r.momTotal ? fitTxt(fit(t, o.idMoment, t, r.momTotal)) : ""; };
+    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.momGroups || {}, "m"); if (r.momTotal) tr.push({ x: t, y: r.momTotal, name: "muscles total" + mf(ms[0]), mode: "lines", line: { color: FG, width: 1.5, dash: "dot" } }); }
+    else for (const k of ms) { const r = o.m[k] || {}; if (r.momTotal) tr.push({ x: t, y: r.momTotal, name: D.methods[k].label + " muscles" + mf(k), mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
     if (o.idMoment) tr.push({ x: t, y: o.idMoment, name: "inverse dynamics", mode: "lines", line: { color: FG, width: 2.5 } });
     P("mom_" + j, tr, lay(\`\${j} flexion moment by muscle group\${ms.length === 1 ? " · " + (D.methods[ms[0]] || {}).label : ""}\`, U.m));
     tr = [];
-    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.jcfGroups || {}, "c"); if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF|", mode: "lines", line: { color: FG, width: 2.5 } }); }
-    else for (const k of ms) { const r = o.m[k] || {}; if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF| " + D.methods[k].label, mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
+    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.jcfGroups || {}, "c"); if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF|" + jf(r.jcf), mode: "lines", line: { color: FG, width: 2.5 } }); }
+    else for (const k of ms) { const r = o.m[k] || {}; if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF| " + D.methods[k].label + jf(r.jcf), mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
     P("con_" + j, tr, lay(\`\${j} contact force by muscle group\${ms.length === 1 ? " · " + (D.methods[ms[0]] || {}).label : ""}\`, U.f)); }
   // 6: muscle dynamics, one row per muscle
   const mus = S.muscles || [], c = document.getElementById("dynGrid"), K = ["act", "nfl", "vel", "frc", "ma"];
@@ -409,9 +428,10 @@ function draw() {
   const sm = (extra) => ({ showlegend: false, margin: { l: 44, r: 10, t: 30, b: 30 }, xaxis: { gridcolor: GR }, ...extra });
   for (const m of mus) {
     let tr = [];
-    if (m.emg) tr.push({ x: t, y: m.emg, name: "EMG " + m.channel, mode: "lines", fill: "tozeroy", line: { color: "#9a9a9a", width: 1 }, fillcolor: "rgba(150,150,150,.25)" });
+    const QC = { good: "#2ca02c", usable: "#e6b800", bad: "#d62728" }, qc = QC[m.quality];
+    if (m.emg) tr.push({ x: t, y: m.emg, name: "EMG " + m.channel + (m.quality ? " (" + m.quality + ")" : ""), mode: "lines", fill: "tozeroy", line: { color: qc || "#9a9a9a", width: 1 }, fillcolor: qc ? qc + "40" : "rgba(150,150,150,.25)" });
     for (const k of ms) if (m.act[k]) tr.push({ x: t, y: m.act[k], name: D.methods[k].label, mode: "lines", line: { color: MC[k], width: 2, dash: ms.length > 1 ? DASH[k] : "solid" } });
-    P("dyn_act_" + m.name, tr, lay(\`\${m.name} · activation\${m.emg ? "" : " (no EMG)"}\`, "0–1", sm({ yaxis: { range: [0, 1.05], gridcolor: GR, zerolinecolor: GR } })));
+    P("dyn_act_" + m.name, tr, lay(m.name + " · activation" + (m.emg ? (qc ? ' <span style="color:' + qc + '">●</span> <span style="font-size:10px">EMG ' + m.quality + "</span>" : "") : " (no EMG)"), "0–1", sm({ yaxis: { range: [0, 1.05], gridcolor: GR, zerolinecolor: GR } })));
     P("dyn_nfl_" + m.name, m.nfl ? [{ x: t, y: m.nfl, name: "l/l₀", mode: "lines", line: { color: FG, width: 2 } }] : [],
       lay(\`\${m.name} · fibre length\`, "l / l₀", sm({ shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 1, y1: 1, line: { dash: "dot", color: "#888", width: 1 } }] })));
     P("dyn_vel_" + m.name, m.vel ? [{ x: t, y: m.vel, name: "v", mode: "lines", line: { color: FG, width: 2 } }] : [],
@@ -435,7 +455,7 @@ function draw() {
     g2.innerHTML = ligs.length ? '<div class="p" id="ligF"></div><div class="p" id="ligS"></div>' : "";
     if (ligs.length) {
       const L = (key) => ligs.filter((l) => l[key]).map((l, k) => ({ x: t, y: l[key], name: l.name, mode: "lines", line: { color: LIGC[k % LIGC.length], width: 2 } }));
-      P("ligF", L("force"), lay("ligament force", "N", { legend: { orientation: "h", y: -0.2 } }));
+      P("ligF", L("force"), lay("ligament force (same for every method: set by the pose only)", "N", { legend: { orientation: "h", y: -0.2 } }));
       P("ligS", L("strain"), lay("ligament strain (pulls above 0)", "% of resting length", { legend: { orientation: "h", y: -0.2 },
         shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: { dash: "dot", color: "#888", width: 1 } }] }));
     }

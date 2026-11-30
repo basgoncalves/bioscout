@@ -164,8 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
     ma.add_argument("path", nargs="?", metavar="PROJECT_PATH")
 
     mv = ms.add_parser("validate", help="moment arms, fibre lengths, strength vs literature")
-    mv.add_argument("--model", required=True, metavar="OSIM")
-    mv.add_argument("--out", metavar="DIR")
+    mv.add_argument("-i", "--input", "--model", dest="model", required=True, metavar="OSIM",
+                    help="the .osim model to validate (--model: old name)")
+    mv.add_argument("-o", "--out", metavar="DIR",
+                    help="output folder (default: validation/<model>/ next to the model)")
     mv.add_argument("--side", default="_r", choices=["_r", "_l"])
 
     ms.add_parser("mri2msk", help="personalised model from MRI bone segmentations (MRI2MSK: STAPLE, "
@@ -282,6 +284,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="activation-dependent titin (WLC, Tiessen et al. 2026)")
     _mew_p.add_argument("--jcf-weight", type=float, default=None, metavar="Z",
         help="also minimise per-joint crossing muscle force in BW (try 1)")
+    _mew_p.add_argument("--tier", type=int, default=None, choices=[0, 1, 2, 3],
+        help="pin mew's tier: 1 = static optimisation (no EMG), 2 = EMG-informed, 3 = calibrated")
+    _mew_p.add_argument("--smoothing", type=float, default=None, metavar="W",
+        help="mew's temporal smoothing weight (0 = every frame on its own, as OpenSim's SO)")
+    _mew_p.add_argument("--no-passive", action="store_true",
+        help="leave out the passive fibre force, as OpenSim's SO reports it (with --tier 1: mew run like SO)")
+    _mew_p.add_argument("--max-reserve", type=float, default=None, metavar="NM",
+        help="cap mew's reserve (unmade moment) per coordinate at +-NM N m, e.g. 1: the muscles must make the rest")
+    _mew_p.add_argument("--emg-weight", type=float, default=None, metavar="G",
+        help="EMG-tracking weight (gamma; tier 2 default 30, 0 = ignore EMG); needs --tier 2")
     _mew_p.add_argument("--out-name", default=None, metavar="NAME",
         help="write to <trial>/muscle_forces/mew_NAME/ (keeps variants side by side)")
     _simulate_action("febio", "FEBio knee contact (TKA insert pressure / stress / strain) at "
@@ -1038,8 +1050,17 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
                       if a == "cmc" and getattr(ns, "duration", None) else {})
             if a == "mew":
                 _mo = {"titin": bool(ns.titin), "jcf_weight": ns.jcf_weight,
-                       "out_name": ns.out_name}
+                       "out_name": ns.out_name, "tier": getattr(ns, "tier", None),
+                       "smoothing": getattr(ns, "smoothing", None)}
                 _extra["mew_opts"] = {k: v for k, v in _mo.items() if v not in (None, False)}
+                if getattr(ns, "smoothing", None) is not None:      # 0 is a real value (the filter above drops it)
+                    _extra["mew_opts"]["smoothing"] = float(ns.smoothing)
+                if getattr(ns, "emg_weight", None) is not None:
+                    _extra["mew_opts"]["emg_weight"] = float(ns.emg_weight)
+                if getattr(ns, "max_reserve", None):
+                    _extra["mew_opts"]["max_reserve"] = float(ns.max_reserve)
+                if getattr(ns, "no_passive", False):
+                    _extra["mew_opts"]["passive"] = False
             results = s.run(iterations=iterations, trials=trials,
                             replace=bool(ns.replace), **{stage_kwarg: True}, **_extra)
         # one line per iteration: what ran, what was skipped, ok or not --
@@ -1250,11 +1271,6 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
     if argv[:2] == ["simulate", "mrs"]:
         from bioscout.simulate.mrs.cli import main as _mrs
         return ("exit", _mrs(argv[2:]) or 0)
-
-    # `run` forwards its whole tail: it owns its own parser and detaches.
-    if argv[:1] == ["run"]:
-        from bioscout.core.batch import main as _run
-        return ("exit", _run(argv[1:]) or 0)
 
     # `model measure` forwards its whole tail to bioscout.model.measure.
     # `model mri2msk` forwards its whole tail to bioscout.model.mri2msk.cli.

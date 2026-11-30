@@ -4,6 +4,7 @@ Three providers behind one interface, in increasing speed and decreasing
 fidelity:
 
     OpenSimGeometry    live OpenSim API   accurate, slow, needs opensim
+    PyosimGeometry     bioscout.pyosim    pure Python, no OpenSim install
     TableGeometry      MuscleAnalysis     accurate, fast, needs a prior MA run
     SurrogateGeometry  fitted polynomial  fast enough for real time
 
@@ -230,6 +231,57 @@ class OpenSimGeometry(GeometryProvider):
 
 
 # --------------------------------------------------------------------------- #
+#  bioscout.pyosim  --  the model's own paths, no OpenSim install
+# --------------------------------------------------------------------------- #
+class PyosimGeometry(GeometryProvider):
+    """Moment arms and lengths from ``bioscout.pyosim.muscles.Paths`` (path points
+    and wrapping in numpy). What a trial with no MuscleAnalysis tables falls back to."""
+
+    source = "pyosim"
+
+    def __init__(self, osim_path, muscles=None, dofs=None):
+        from bioscout.pyosim.model import Model                     # noqa: WPS433
+        from bioscout.pyosim.muscles import Paths                   # noqa: WPS433
+        self.path = str(osim_path)
+        self._model = Model(self.path)
+        self._paths = Paths(self._model, self.path)
+        self.muscles = list(muscles) if muscles else list(self._paths.names)
+        self.dofs = list(dofs) if dofs else [
+            c for c in self._model.coord_order
+            if not self._model.coords[c].locked and self._model.coords[c].coupled is None]
+        missing = [m for m in self.muscles if m not in self._paths.names]
+        if missing:
+            raise KeyError(f"muscle(s) not in {os.path.basename(self.path)}: {missing}")
+        self._mi = [self._paths.names.index(m) for m in self.muscles]
+
+    def _Q(self, q: pd.DataFrame) -> np.ndarray:
+        """Joint angles as a .mot gives them (degrees for rotations) -> (nt, ncoord) rad/m."""
+        m = self._model
+        Q = np.zeros((len(q), len(m.coord_order)))
+        for k, n in enumerate(m.coord_order):
+            c = m.coords[n]
+            if n in q.columns:
+                v = q[n].to_numpy(float)
+                Q[:, k] = v if (c.translational or c.coupled is not None) else np.radians(v)
+            else:
+                Q[:, k] = c.default
+        for i in range(len(Q)):                                     # couplers and locks
+            full = m.full_q(dict(zip(m.coord_order, Q[i])))
+            Q[i] = [full[n] for n in m.coord_order]
+        return Q
+
+    def moment_arms(self, q):
+        _, R = self._paths.moment_arms(self._Q(q), self.dofs)
+        return R[:, :, self._mi]
+
+    def mtu_lengths(self, q):
+        return self._paths.lengths(self._Q(q))[:, self._mi]
+
+    def parameters(self) -> MuscleParameters:
+        return read_model_parameters(self.path, self.muscles)
+
+
+# --------------------------------------------------------------------------- #
 #  Surrogate  --  the real-time path
 # --------------------------------------------------------------------------- #
 class SurrogateGeometry(GeometryProvider):
@@ -303,7 +355,8 @@ class SurrogateGeometry(GeometryProvider):
 def build_geometry(*, osim=None, ma_dir=None, muscles=None, dofs=None,
                    prefer="auto") -> GeometryProvider:
     """Pick a provider: MA tables if present (fast + identical to the CEINMS run),
-    else the OpenSim API, and say which was chosen."""
+    else the model's own paths through bioscout.pyosim (no OpenSim install).
+    prefer="opensim" asks for the live OpenSim API instead."""
     if prefer in ("auto", "tables") and ma_dir and os.path.isdir(str(ma_dir)):
         try:
             return TableGeometry(ma_dir, muscles=muscles, dofs=dofs)
@@ -312,4 +365,6 @@ def build_geometry(*, osim=None, ma_dir=None, muscles=None, dofs=None,
                 raise
     if osim is None:
         raise ValueError("no moment-arm tables and no .osim -- cannot build geometry")
-    return OpenSimGeometry(osim, muscles=muscles, dofs=dofs)
+    if prefer == "opensim":
+        return OpenSimGeometry(osim, muscles=muscles, dofs=dofs)
+    return PyosimGeometry(osim, muscles=muscles, dofs=dofs)

@@ -60,7 +60,6 @@ Quick links: [`bioscout`](#bioscout) · [`bioscout.session`](#bioscoutsession) �
 | [`bioscout.core`](bioscout.core.md) | Project / Subject / Session / Trial and the analysis engine. | 0 |
 | [`bioscout.core.analysis`](bioscout.core.analysis.md) | bioscout.core.analysis — the analysis object model. | 10 |
 | [`bioscout.core.analysis_runner`](bioscout.core.analysis_runner.md) | Analysis runner that integrates with existing analysis modules. | 3 |
-| [`bioscout.core.batch`](bioscout.core.batch.md) | Fire a multi-subject analysis into the background and give the shell back. | 2 |
 | [`bioscout.core.jcf_contributions`](bioscout.core.jcf_contributions.md) | Muscle contributions to the joint contact force (JCF), by force superposition. | 16 |
 | [`bioscout.core.project_analysis`](bioscout.core.project_analysis.md) | project_analysis.py — project-level analysis across subjects and sessions. | 9 |
 | [`bioscout.core.scaffold`](bioscout.core.scaffold.md) | Create a BioScout project folder -- `bioscout init`, and `Project(path)` on a new folder. | 2 |

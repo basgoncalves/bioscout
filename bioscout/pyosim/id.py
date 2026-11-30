@@ -21,10 +21,26 @@ DQ = 1e-6
 
 
 # ------------------------------------------------------------------ inputs
+def uniform_time(t):
+    """Times written with too few decimals (e.g. 95.24 Hz rounded to ms: steps of 10 / 11 ms) put
+    a sawtooth into every second derivative -- at walking speed +-0.5 ms is ~6 m/s^2 of pelvis
+    acceleration, i.e. +-50 % BW of residual force alternating frame to frame. OpenSim's tools
+    resample before filtering, so they never see it. When the steps only differ by such rounding
+    (spread <= 1.5 ms and < 20 % of the step), the samples were uniform: restore that grid."""
+    t = np.asarray(t, float)
+    if len(t) < 3:
+        return t
+    dt = np.diff(t)
+    spread = dt.max() - dt.min()
+    if 0 < spread <= 1.5e-3 and spread < 0.2 * dt.mean():
+        return np.linspace(t[0], t[-1], len(t))
+    return t
+
+
 def read_coords(model, mot_path):
     """ik.mot -> times, (n, ncoord) array in rad/m, in model.coord_order."""
     cols, data, deg = read_sto(mot_path)
-    t = data[:, cols.index("time")]
+    t = uniform_time(data[:, cols.index("time")])
     Q = np.zeros((len(t), len(model.coord_order)))
     for k, n in enumerate(model.coord_order):
         c = model.coords[n]

@@ -1,0 +1,15 @@
+{
+  "base": "GPK_v4_016.osim",
+  "op": "rf_femhead_wrap",
+  "source": "dev/v4_017_rf_wrap/make_017.py (radius 0.035); results in Charite_Data/tests/muscle_sensitivity/_results/4_rf_wrap",
+  "note": "See GPK_v4_017.md.",
+  "edits": [
+    "RF_at_femhead_r/l      new WrapCylinder on femur_r/l: translation 0 0 0, rotation 0 0 0, radius 0.035, length 0.06, quadrant +x",
+    "recfem_r/l             new PathWrap pathwrap_femhead -> RF_at_femhead_<s>, hybrid, range 1 2",
+    "sart_r/l               new PathWrap pathwrap_femhead -> RF_at_femhead_<s>, hybrid, range 1 2",
+    "femur_l                removed duplicate WrapCylinder Flex_at_femhead_r",
+    "Model name             GPK_v4_016 -> GPK_v4_017",
+    "med/lat_cond_adduction_r/l  locked true -> false (condyle hinges free from the generic model; bioscout's JRA needed them free anyway)"
+  ],
+  "changes_after_release": []
+}

@@ -1,0 +1,18 @@
+{
+ "rotation1": [
+  0.06120935415813842,
+  0.01665813346704532,
+  -0.17497751508390672
+ ],
+ "translation1": [
+  0.0008188937101027975,
+  0.003980706553973106,
+  -0.00017122972594415463
+ ],
+ "translation2": [
+  -0.003843112456190527,
+  -0.010784088017763442,
+  -0.002530379938439784
+ ],
+ "note": "np.polyval coefficients in knee angle (rad); rotation1 in rad, translations in m; added to the GPK_v4_020 fem_pat splines"
+}

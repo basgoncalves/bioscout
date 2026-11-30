@@ -1,0 +1,237 @@
+12:56:46 [INFO] run log -> <GPK>/out/GPK_v4_017/run_log.txt
+12:56:46 [INFO] ================================================================
+12:56:46 [INFO] STEP 1  Moment arms BEFORE correction
+12:56:46 [INFO] ================================================================
+12:56:46 [INFO] START  load model <GPK>/GPK_v4_017.osim
+12:56:46 [INFO] DONE   load model <GPK>/GPK_v4_017.osim  (0.09s)
+12:56:46 [INFO] Model has 100 muscles, 8 constrained coordinates (med_cond_adduction_r, lat_cond_adduction_r, patella_r_constrained_knee_angle, mtp_angle_r, med_cond_adduction_l, lat_cond_adduction_l, patella_l_constrained_knee_angle, mtp_angle_l)
+12:56:46 [INFO] START  sweep hip_flexion_r (37 muscles, n=80, assemble=off)
+12:56:47 [INFO] DONE   sweep hip_flexion_r (37 muscles, n=80, assemble=off)  (0.46s)
+12:56:47 [INFO] START  sweep hip_adduction_r (37 muscles, n=80, assemble=off)
+12:56:48 [INFO] DONE   sweep hip_adduction_r (37 muscles, n=80, assemble=off)  (0.43s)
+12:56:48 [INFO] START  sweep hip_rotation_r (37 muscles, n=80, assemble=off)
+12:56:48 [INFO] DONE   sweep hip_rotation_r (37 muscles, n=80, assemble=off)  (0.44s)
+12:56:48 [INFO] START  sweep knee_angle_r (13 muscles, n=80, assemble=on)
+12:56:52 [INFO] DONE   sweep knee_angle_r (13 muscles, n=80, assemble=on)  (3.27s)
+12:56:52 [INFO] START  sweep ankle_angle_r (11 muscles, n=80, assemble=off)
+12:56:52 [INFO] DONE   sweep ankle_angle_r (11 muscles, n=80, assemble=off)  (0.19s)
+12:56:52 [INFO] START  sweep subtalar_angle_r (11 muscles, n=80, assemble=off)
+12:56:52 [INFO] DONE   sweep subtalar_angle_r (11 muscles, n=80, assemble=off)  (0.18s)
+12:56:53 [INFO] START  sweep hip_flexion_l (37 muscles, n=80, assemble=off)
+12:56:53 [INFO] DONE   sweep hip_flexion_l (37 muscles, n=80, assemble=off)  (0.32s)
+12:56:53 [INFO] START  sweep hip_adduction_l (37 muscles, n=80, assemble=off)
+12:56:53 [INFO] DONE   sweep hip_adduction_l (37 muscles, n=80, assemble=off)  (0.31s)
+12:56:54 [INFO] START  sweep hip_rotation_l (37 muscles, n=80, assemble=off)
+12:56:54 [INFO] DONE   sweep hip_rotation_l (37 muscles, n=80, assemble=off)  (0.31s)
+12:56:54 [INFO] START  sweep knee_angle_l (13 muscles, n=80, assemble=on)
+12:56:57 [INFO] DONE   sweep knee_angle_l (13 muscles, n=80, assemble=on)  (2.69s)
+12:56:57 [INFO] START  sweep ankle_angle_l (11 muscles, n=80, assemble=off)
+12:56:57 [INFO] DONE   sweep ankle_angle_l (11 muscles, n=80, assemble=off)  (0.21s)
+12:56:58 [INFO] START  sweep subtalar_angle_l (11 muscles, n=80, assemble=off)
+12:56:58 [INFO] DONE   sweep subtalar_angle_l (11 muscles, n=80, assemble=off)  (0.21s)
+12:56:58 [INFO] ================================================================
+12:56:58 [INFO] STEP 2  Fixing path points + wrap surfaces
+12:56:58 [INFO] ================================================================
+12:56:58 [INFO] 10 muscles show a discontinuity: gaslat_l, gaslat_r, recfem_l, recfem_r, sart_l, sart_r, vasint_l, vasint_r, vasmed_l, vasmed_r
+12:56:58 [INFO] START  load model <GPK>/GPK_v4_017.osim
+12:56:58 [INFO] DONE   load model <GPK>/GPK_v4_017.osim  (0.06s)
+12:56:58 [INFO] Static check: 100 muscles
+12:56:58 [INFO] START  static geometry check (same-body)
+12:56:58 [INFO] DONE   static geometry check (same-body)  (0.01s)
+12:56:58 [INFO] START  apply 0 static projections + save
+12:56:58 [INFO] DONE   apply 0 static projections + save  (0.03s)
+12:56:58 [INFO] START  reload static-fixed model <GPK>/GPK_v4_017_modWO.osim
+12:56:58 [INFO] DONE   reload static-fixed model <GPK>/GPK_v4_017_modWO.osim  (0.06s)
+12:56:58 [INFO] START  cross-body scan (10 suspect muscles, n_pose=30)
+12:56:58 [INFO] cross-body: scanning 46 pairs across 360 poses
+12:57:13 [INFO] cross-body: gaslat_r.gaslat_r-P1 projection too large (6.11 mm) -- skip
+12:57:13 [INFO] cross-body: gaslat_l.gaslat_l-P1 projection too large (6.11 mm) -- skip
+12:57:13 [INFO] DONE   cross-body scan (10 suspect muscles, n_pose=30)  (15.05s)
+12:57:13 [INFO] 0 path points projected (0 static, 0 cross-body); 0 deep/large violations skipped. Saved to <GPK>/GPK_v4_017_modWO.osim.
+12:57:33 [INFO] START  radius reduction (10 muscles)
+12:57:45 [INFO] radius: sart_l not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:57:47 [INFO] radius: sart_r not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:58:11 [INFO] radius: gaslat_l / GasLat_at_shank_l  0.0550 -> 0.0544 m (-0.62 mm)
+12:58:33 [INFO] radius: vasmed_l not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:58:54 [INFO] radius: gaslat_r / GasLat_at_shank_r  0.0550 -> 0.0544 m (-0.62 mm)
+12:58:57 [INFO] radius: recfem_r not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:59:23 [INFO] radius: recfem_l not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:59:45 [INFO] radius: vasint_l not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+12:59:56 [INFO] radius: vasint_r not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+13:00:07 [INFO] radius: vasmed_r not resolved by radius reduction (try quadrant / manual review, or it may be a ROM-limit artifact)
+13:00:07 [INFO] DONE   radius reduction (10 muscles)  (153.99s)
+13:00:07 [INFO] applied radius: GasLat_at_shank_l -> 0.0544 m
+13:00:07 [INFO] applied radius: GasLat_at_shank_r -> 0.0544 m
+13:00:07 [INFO] corrected model saved next to original: <GPK>/GPK_v4_017_modWO.osim
+13:00:07 [INFO] STEP 3  Moment arms AFTER correction (2 edits)
+13:00:07 [INFO] START  load model <GPK>/GPK_v4_017_modWO.osim
+13:00:07 [INFO] DONE   load model <GPK>/GPK_v4_017_modWO.osim  (0.06s)
+13:00:07 [INFO] Model has 100 muscles, 8 constrained coordinates (med_cond_adduction_r, lat_cond_adduction_r, patella_r_constrained_knee_angle, mtp_angle_r, med_cond_adduction_l, lat_cond_adduction_l, patella_l_constrained_knee_angle, mtp_angle_l)
+13:00:07 [INFO] START  sweep hip_flexion_r (37 muscles, n=80, assemble=off)
+13:00:08 [INFO] DONE   sweep hip_flexion_r (37 muscles, n=80, assemble=off)  (0.43s)
+13:00:08 [INFO] START  sweep hip_adduction_r (37 muscles, n=80, assemble=off)
+13:00:08 [INFO] DONE   sweep hip_adduction_r (37 muscles, n=80, assemble=off)  (0.42s)
+13:00:09 [INFO] START  sweep hip_rotation_r (37 muscles, n=80, assemble=off)
+13:00:09 [INFO] DONE   sweep hip_rotation_r (37 muscles, n=80, assemble=off)  (0.41s)
+13:00:09 [INFO] START  sweep knee_angle_r (13 muscles, n=80, assemble=on)
+13:00:13 [INFO] DONE   sweep knee_angle_r (13 muscles, n=80, assemble=on)  (3.29s)
+13:00:13 [INFO] START  sweep ankle_angle_r (11 muscles, n=80, assemble=off)
+13:00:13 [INFO] DONE   sweep ankle_angle_r (11 muscles, n=80, assemble=off)  (0.15s)
+13:00:13 [INFO] START  sweep subtalar_angle_r (11 muscles, n=80, assemble=off)
+13:00:13 [INFO] DONE   sweep subtalar_angle_r (11 muscles, n=80, assemble=off)  (0.16s)
+13:00:13 [INFO] START  sweep hip_flexion_l (37 muscles, n=80, assemble=off)
+13:00:14 [INFO] DONE   sweep hip_flexion_l (37 muscles, n=80, assemble=off)  (0.32s)
+13:00:14 [INFO] START  sweep hip_adduction_l (37 muscles, n=80, assemble=off)
+13:00:14 [INFO] DONE   sweep hip_adduction_l (37 muscles, n=80, assemble=off)  (0.33s)
+13:00:14 [INFO] START  sweep hip_rotation_l (37 muscles, n=80, assemble=off)
+13:00:15 [INFO] DONE   sweep hip_rotation_l (37 muscles, n=80, assemble=off)  (0.32s)
+13:00:15 [INFO] START  sweep knee_angle_l (13 muscles, n=80, assemble=on)
+13:00:18 [INFO] DONE   sweep knee_angle_l (13 muscles, n=80, assemble=on)  (3.19s)
+13:00:18 [INFO] START  sweep ankle_angle_l (11 muscles, n=80, assemble=off)
+13:00:19 [INFO] DONE   sweep ankle_angle_l (11 muscles, n=80, assemble=off)  (0.19s)
+13:00:19 [INFO] START  sweep subtalar_angle_l (11 muscles, n=80, assemble=off)
+13:00:19 [INFO] DONE   sweep subtalar_angle_l (11 muscles, n=80, assemble=off)  (0.18s)
+13:00:19 [INFO] ================================================================
+13:00:19 [INFO] STEP 4  Saving comparison plots
+13:00:19 [INFO] ================================================================
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_ankle_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_ankle_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_ankle_angle_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_ankle_angle_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_adduction_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_adduction_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_adduction_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_adduction_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_flexion_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_flexion_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_flexion_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_flexion_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_rotation_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_rotation_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_hip_rotation_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_hip_rotation_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_knee_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_knee_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_knee_angle_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_knee_angle_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_subtalar_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_subtalar_angle_l.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/momentarm_subtalar_angle_r.png
+13:00:53 [INFO] saved <GPK>/out/GPK_v4_017/length_subtalar_angle_r.png
+13:00:53 [INFO] ================================================================
+13:00:53 [INFO] STEP 5  Literature validation
+13:00:53 [INFO] ================================================================
+13:00:53 [INFO] VALIDATION adductor_magnus  hip_flexion   vs hip_flexion   | _r  Nemeth_Ohlsen_1985 [cadaver] RMSE=0.92 cm within-SD=0%
+13:00:53 [INFO] VALIDATION adductor_magnus  hip_flexion   vs hip_flexion   | _l  Nemeth_Ohlsen_1985 [cadaver] RMSE=0.92 cm within-SD=0%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _r  Nemeth_Ohlsen_1985 [cadaver] RMSE=0.94 cm within-SD=20%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.63 cm within-SD=100%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _r  ChenFranklin2024 [mixed] RMSE=0.15 cm within-SD=100%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _l  Nemeth_Ohlsen_1985 [cadaver] RMSE=0.52 cm within-SD=60%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.90 cm within-SD=100%
+13:00:53 [INFO] VALIDATION gluteus_maximus  hip_flexion   vs hip_flexion   | _l  ChenFranklin2024 [mixed] RMSE=0.79 cm within-SD=100%
+13:00:54 [INFO] VALIDATION gluteus_medius   hip_flexion   vs hip_flexion   | _r  Blemker_Delp_2005 [MRI_model] RMSE=1.51 cm within-SD=0%
+13:00:54 [INFO] VALIDATION gluteus_medius   hip_flexion   vs hip_flexion   | _r  ChenFranklin2024 [mixed] RMSE=1.51 cm within-SD=100%
+13:00:54 [INFO] VALIDATION gluteus_medius   hip_flexion   vs hip_flexion   | _l  Blemker_Delp_2005 [MRI_model] RMSE=1.52 cm within-SD=0%
+13:00:54 [INFO] VALIDATION gluteus_medius   hip_flexion   vs hip_flexion   | _l  ChenFranklin2024 [mixed] RMSE=1.52 cm within-SD=100%
+13:00:54 [INFO] VALIDATION iliacus          hip_flexion   vs hip_flexion   | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.38 cm within-SD=83%
+13:00:54 [INFO] VALIDATION iliacus          hip_flexion   vs hip_flexion   | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.38 cm within-SD=83%
+13:00:54 [INFO] VALIDATION psoas            hip_flexion   vs hip_flexion   | _r  Arnold_James_2000 [cadaver] RMSE=0.37 cm within-SD=60%
+13:00:54 [INFO] VALIDATION psoas            hip_flexion   vs hip_flexion   | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.59 cm within-SD=33%
+13:00:54 [INFO] VALIDATION psoas            hip_flexion   vs hip_flexion   | _l  Arnold_James_2000 [cadaver] RMSE=0.37 cm within-SD=60%
+13:00:54 [INFO] VALIDATION psoas            hip_flexion   vs hip_flexion   | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.59 cm within-SD=33%
+13:00:54 [INFO] VALIDATION semimembranosus  hip_flexion   vs hip_flexion   | _r  Arnold_James_2000 [cadaver] RMSE=0.68 cm within-SD=33%
+13:00:54 [INFO] VALIDATION semimembranosus  hip_flexion   vs hip_flexion   | _l  Arnold_James_2000 [cadaver] RMSE=0.68 cm within-SD=33%
+13:00:54 [INFO] VALIDATION semitendinosus   hip_flexion   vs hip_flexion   | _r  Arnold_James_2000 [cadaver] RMSE=0.64 cm within-SD=29%
+13:00:55 [INFO] VALIDATION semitendinosus   hip_flexion   vs hip_flexion   | _l  Arnold_James_2000 [cadaver] RMSE=0.64 cm within-SD=29%
+13:00:55 [INFO] VALIDATION tfl              hip_flexion   vs hip_flexion   | _r  ChenFranklin2024 [mixed] RMSE=1.28 cm within-SD=0%
+13:00:55 [INFO] VALIDATION tfl              hip_flexion   vs hip_flexion   | _l  ChenFranklin2024 [mixed] RMSE=1.26 cm within-SD=0%
+13:00:55 [INFO] VALIDATION gluteus_maximus  hip_adduction vs hip_adduction | _r  Blemker_Delp_2005 [MRI_model] RMSE=2.53 cm within-SD=60%
+13:00:55 [INFO] VALIDATION gluteus_maximus  hip_adduction vs hip_adduction | _r  ChenFranklin2024 [mixed] RMSE=0.34 cm within-SD=100%
+13:00:55 [INFO] VALIDATION gluteus_maximus  hip_adduction vs hip_adduction | _l  Blemker_Delp_2005 [MRI_model] RMSE=2.39 cm within-SD=60%
+13:00:55 [INFO] VALIDATION gluteus_maximus  hip_adduction vs hip_adduction | _l  ChenFranklin2024 [mixed] RMSE=0.56 cm within-SD=100%
+13:00:55 [INFO] VALIDATION gluteus_medius   hip_adduction vs hip_adduction | _r  Blemker_Delp_2005 [MRI_model] RMSE=1.99 cm within-SD=0%
+13:00:55 [INFO] VALIDATION gluteus_medius   hip_adduction vs hip_adduction | _l  Blemker_Delp_2005 [MRI_model] RMSE=1.98 cm within-SD=0%
+13:00:55 [INFO] VALIDATION iliacus          hip_adduction vs hip_adduction | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.78 cm within-SD=40%
+13:00:55 [INFO] VALIDATION iliacus          hip_adduction vs hip_adduction | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.78 cm within-SD=40%
+13:00:55 [INFO] VALIDATION psoas            hip_adduction vs hip_adduction | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.98 cm within-SD=80%
+13:00:55 [INFO] VALIDATION psoas            hip_adduction vs hip_adduction | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.98 cm within-SD=80%
+13:00:56 [INFO] VALIDATION tfl              hip_adduction vs hip_adduction | _r  ChenFranklin2024 [mixed] RMSE=0.76 cm within-SD=33%
+13:00:56 [INFO] VALIDATION tfl              hip_adduction vs hip_adduction | _l  ChenFranklin2024 [mixed] RMSE=0.75 cm within-SD=42%
+13:00:56 [INFO] VALIDATION gluteus_maximus  hip_rotation  vs hip_flexion   | _r  Delp_1999 [cadaver] RMSE=1.12 cm within-SD=50%
+13:00:56 [INFO] VALIDATION gluteus_maximus  hip_rotation  vs hip_flexion   | _l  Delp_1999 [cadaver] RMSE=1.09 cm within-SD=50%
+13:00:56 [INFO] VALIDATION gluteus_medius   hip_rotation  vs hip_flexion   | _r  Delp_1999 [cadaver] RMSE=2.35 cm within-SD=0%
+13:00:56 [INFO] VALIDATION gluteus_medius   hip_rotation  vs hip_flexion   | _l  Delp_1999 [cadaver] RMSE=2.35 cm within-SD=0%
+13:00:56 [INFO] VALIDATION gluteus_maximus  hip_rotation  vs hip_rotation  | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.39 cm within-SD=100%
+13:00:56 [INFO] VALIDATION gluteus_maximus  hip_rotation  vs hip_rotation  | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.74 cm within-SD=100%
+13:00:56 [INFO] VALIDATION gluteus_medius   hip_rotation  vs hip_rotation  | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.34 cm within-SD=100%
+13:00:56 [INFO] VALIDATION gluteus_medius   hip_rotation  vs hip_rotation  | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.34 cm within-SD=100%
+13:00:57 [INFO] VALIDATION iliacus          hip_rotation  vs hip_rotation  | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.34 cm within-SD=40%
+13:00:57 [INFO] VALIDATION iliacus          hip_rotation  vs hip_rotation  | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.34 cm within-SD=40%
+13:00:57 [INFO] VALIDATION psoas            hip_rotation  vs hip_rotation  | _r  Blemker_Delp_2005 [MRI_model] RMSE=0.50 cm within-SD=60%
+13:00:57 [INFO] VALIDATION psoas            hip_rotation  vs hip_rotation  | _l  Blemker_Delp_2005 [MRI_model] RMSE=0.50 cm within-SD=60%
+13:00:59 [INFO] VALIDATION biceps_femoris_lh knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=2.76 cm within-SD=0%
+13:01:01 [INFO] VALIDATION biceps_femoris_lh knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=2.76 cm within-SD=0%
+13:01:03 [INFO] VALIDATION gastrocnemius_lateralis knee_angle    vs knee_angle    | _r  Spoor_1990 [cadaver] RMSE=1.29 cm within-SD=0%
+13:01:03 [INFO] VALIDATION gastrocnemius_lateralis knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.92 cm within-SD=83%
+13:01:05 [INFO] VALIDATION gastrocnemius_lateralis knee_angle    vs knee_angle    | _l  Spoor_1990 [cadaver] RMSE=1.29 cm within-SD=0%
+13:01:05 [INFO] VALIDATION gastrocnemius_lateralis knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.92 cm within-SD=83%
+13:01:07 [INFO] VALIDATION gastrocnemius_medialis knee_angle    vs knee_angle    | _r  Spoor_1990 [cadaver] RMSE=1.33 cm within-SD=0%
+13:01:07 [INFO] VALIDATION gastrocnemius_medialis knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.85 cm within-SD=75%
+13:01:09 [INFO] VALIDATION gastrocnemius_medialis knee_angle    vs knee_angle    | _l  Spoor_1990 [cadaver] RMSE=1.33 cm within-SD=0%
+13:01:09 [INFO] VALIDATION gastrocnemius_medialis knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.85 cm within-SD=75%
+13:01:11 [INFO] VALIDATION gluteus_maximus  knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=1.10 cm within-SD=8%
+13:01:13 [INFO] VALIDATION gluteus_maximus  knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=1.10 cm within-SD=8%
+13:01:16 [INFO] VALIDATION gracilis         knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.22 cm within-SD=83%
+13:01:18 [INFO] VALIDATION gracilis         knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.22 cm within-SD=83%
+13:01:20 [INFO] VALIDATION rectus_femoris   knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.75 cm within-SD=42%
+13:01:22 [INFO] VALIDATION rectus_femoris   knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.75 cm within-SD=42%
+13:01:24 [INFO] VALIDATION sartorius        knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.25 cm within-SD=75%
+13:01:26 [INFO] VALIDATION sartorius        knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.25 cm within-SD=75%
+13:01:28 [INFO] VALIDATION semimembranosus  knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.46 cm within-SD=67%
+13:01:30 [INFO] VALIDATION semimembranosus  knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.46 cm within-SD=67%
+13:01:32 [INFO] VALIDATION semitendinosus   knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.32 cm within-SD=100%
+13:01:34 [INFO] VALIDATION semitendinosus   knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.32 cm within-SD=100%
+13:01:36 [INFO] VALIDATION tfl              knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=2.28 cm within-SD=0%
+13:01:39 [INFO] VALIDATION tfl              knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=2.28 cm within-SD=0%
+13:01:41 [INFO] VALIDATION vastus_intermedius knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.75 cm within-SD=58%
+13:01:43 [INFO] VALIDATION vastus_intermedius knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.75 cm within-SD=58%
+13:01:45 [INFO] VALIDATION vastus_lateralis knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.81 cm within-SD=42%
+13:01:47 [INFO] VALIDATION vastus_lateralis knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.81 cm within-SD=42%
+13:01:49 [INFO] VALIDATION vastus_medialis  knee_angle    vs knee_angle    | _r  ChenFranklin2024 [mixed] RMSE=0.81 cm within-SD=50%
+13:01:51 [INFO] VALIDATION vastus_medialis  knee_angle    vs knee_angle    | _l  ChenFranklin2024 [mixed] RMSE=0.81 cm within-SD=50%
+13:01:52 [INFO] VALIDATION edl              ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.64 cm within-SD=0%
+13:01:52 [INFO] VALIDATION edl              ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.64 cm within-SD=0%
+13:01:52 [INFO] VALIDATION ehl              ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.13 cm within-SD=100%
+13:01:52 [INFO] VALIDATION ehl              ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.13 cm within-SD=100%
+13:01:52 [INFO] VALIDATION fdl              ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.71 cm within-SD=0%
+13:01:52 [INFO] VALIDATION fdl              ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.71 cm within-SD=0%
+13:01:52 [INFO] VALIDATION fhl              ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.78 cm within-SD=17%
+13:01:52 [INFO] VALIDATION fhl              ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.78 cm within-SD=17%
+13:01:52 [INFO] VALIDATION gastrocnemius_medialis ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.42 cm within-SD=100%
+13:01:52 [INFO] VALIDATION gastrocnemius_medialis ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.42 cm within-SD=100%
+13:01:53 [INFO] VALIDATION peroneus_brevis  ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.86 cm within-SD=0%
+13:01:53 [INFO] VALIDATION peroneus_brevis  ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.86 cm within-SD=0%
+13:01:53 [INFO] VALIDATION peroneus_longus  ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.93 cm within-SD=17%
+13:01:53 [INFO] VALIDATION peroneus_longus  ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.93 cm within-SD=17%
+13:01:53 [INFO] VALIDATION soleus           ankle_angle   vs ankle_angle   | _r  Spoor_1990 [cadaver] RMSE=0.91 cm within-SD=0%
+13:01:53 [INFO] VALIDATION soleus           ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.35 cm within-SD=100%
+13:01:53 [INFO] VALIDATION soleus           ankle_angle   vs ankle_angle   | _l  Spoor_1990 [cadaver] RMSE=0.91 cm within-SD=0%
+13:01:53 [INFO] VALIDATION soleus           ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.35 cm within-SD=100%
+13:01:53 [INFO] VALIDATION tibialis_anterior ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.42 cm within-SD=100%
+13:01:53 [INFO] VALIDATION tibialis_anterior ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.42 cm within-SD=100%
+13:01:53 [INFO] VALIDATION tibialis_posterior ankle_angle   vs ankle_angle   | _r  ChenFranklin2024 [mixed] RMSE=0.25 cm within-SD=42%
+13:01:53 [INFO] VALIDATION tibialis_posterior ankle_angle   vs ankle_angle   | _l  ChenFranklin2024 [mixed] RMSE=0.25 cm within-SD=42%
+13:01:56 [INFO] validation figure + rmse csv saved in <GPK>/out/GPK_v4_017
+13:01:56 [INFO] saved <GPK>/out/GPK_v4_017/validation_moment_arms.png
+13:01:56 [INFO] ----------------------------------------------------------------
+13:01:56 [INFO] SUMMARY: 0 path points projected (0 static, 0 cross-body); 0 deep/large violations skipped. Saved to <GPK>/GPK_v4_017_modWO.osim.  +2 radius reductions applied.
+13:01:56 [INFO] Corrected model: <GPK>/GPK_v4_017_modWO.osim
+13:01:56 [INFO] Figures: <GPK>/out/GPK_v4_017
+13:01:56 [INFO] ----------------------------------------------------------------
+13:01:56 [INFO] TIMING
+13:01:56 [INFO]   before sweeps        0:12
+13:01:56 [INFO]   fix model            3:09
+13:01:56 [INFO]   after sweeps         0:12
+13:01:56 [INFO]   plots                0:34
+13:01:56 [INFO]   validation           1:03
+13:01:56 [INFO]   TOTAL                5:10

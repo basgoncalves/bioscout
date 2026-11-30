@@ -294,6 +294,15 @@ def decompose(model_path, ik_file, grf_xml, forces_file, out_dir, jra_columns,
         n_jobs = max(1, min((os.cpu_count() or 2) - 1,
                             int(os.environ.get("BIOSCOUT_JCF_JOBS", "8"))))
     _eng = _jra_engine()
+    # user setting contributions_engine (BIOSCOUT_CONTRIB_ENGINE, 2026-11-27): pyosim computes every
+    # muscle set from ONE pass even on an OpenSim iteration (~seconds instead of 58 JointReaction runs).
+    # pyosim's JRA follows the wraps and applies the model's Ligaments from the pose, as OpenSim's does
+    # (H2R gpk_v4_019f_k1 Gehen_01: total hip_r within 0.05 BW RMS of OpenSim's JointReaction; 2.2 s vs
+    # 384 s for the 58 runs). The per-group split is not identical: OpenSim gives a muscle that does
+    # not cross a joint a share of its reaction (soleus 0.25 BW at the hip, through the knee's closed
+    # loop), pyosim gives it none and books that share as non-muscle. Default stays opensim.
+    if os.environ.get("BIOSCOUT_CONTRIB_ENGINE", "opensim").strip().lower() == "pyosim":
+        from bioscout.simulate import pyosim_backend as _eng
     one_pass = hasattr(_eng, "run_jra_subsets")          # pyosim: every muscle set from one pass
     if one_pass:
         log(f"[contrib] {len(gmap)} groups + baseline + total = {len(gmap)+2} muscle sets, "

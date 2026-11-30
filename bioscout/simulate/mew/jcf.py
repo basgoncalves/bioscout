@@ -1,6 +1,7 @@
 """Joint contact forces from bioscout.simulate.mew muscle forces.
 
-JCF is not a second model -- it is OpenSim's JointReaction analysis driven by
+JCF is not a second model -- it is a joint reaction analysis (bioscout.pyosim's by
+default, OpenSim's JointReaction with engine="opensim") driven by
 the muscle forces this package produced. So this module's job is to hand
 JointReaction a COMPLETE and BALANCED actuator set, and then call it.
 
@@ -121,23 +122,37 @@ def build_forces_file(result: MuscleForceResult, so_forces_path, out_path, *,
 # --------------------------------------------------------------------------- #
 def run_joint_reaction(model, kinematics, grf_xml, forces_file, out_dir, *,
                        setup_xml=None, save_name="JRA_ReactionLoads.sto",
-                       verbose=True) -> str:
-    """Call OpenSim's JointReaction through bioscout, writing into ``out_dir``.
+                       verbose=True, engine="pyosim") -> str:
+    """Joint reaction loads from the forces file, written into ``out_dir``.
 
-    Delegates to ``bioscout.simulate.opensim.run_jra`` rather than reimplementing
-    it: that function already handles the setup XML, relative-path rewriting and
-    the assembly-accuracy workaround for the coupled knee. Needs opensim and
-    bioscout importable -- this is the one part of the pipeline that cannot run
-    in pure Python.
+    engine="pyosim" (default): ``bioscout.pyosim.jra`` -- pure numpy, no OpenSim
+    install, a few seconds per trial, same file and column layout as OpenSim's
+    JointReaction. Muscle forces follow the wrapped paths; on H1_orthoload
+    11_05_06 hip, knee and ankle contact forces are within 0.01 BW RMS of OpenSim's.
+
+    engine="opensim": OpenSim's JointReaction through
+    ``bioscout.simulate.opensim.run_jra`` (setup XML, relative paths, the
+    assembly workaround for the coupled knee). Needs opensim importable.
     """
+    engine = str(engine or "pyosim").strip().lower()
+    if engine not in ("pyosim", "opensim"):
+        raise ValueError(f"engine must be 'pyosim' or 'opensim', not {engine!r}")
+    if engine == "pyosim":
+        from bioscout.pyosim import jra as _jra                     # noqa: WPS433
+        os.makedirs(out_dir, exist_ok=True)
+        save_path = os.path.join(out_dir, save_name)
+        _jra.run(str(model), str(kinematics), str(forces_file),
+                 str(grf_xml) if grf_xml else None, save_path,
+                 log=(print if verbose else (lambda *_: None)))
+        return save_path
+
     try:
         from bioscout.simulate import opensim as _os                # noqa: WPS433
     except ImportError as exc:
         raise ImportError(
-            "joint contact forces need bioscout + opensim importable (this is "
-            "the only step that does). Run it from your bioscout conda env; "
-            "the muscle forces themselves are already written and need "
-            "neither.") from exc
+            "engine='opensim' needs bioscout + opensim importable. Use the "
+            "default engine='pyosim' to run the joint reaction without "
+            "OpenSim.") from exc
 
     os.makedirs(out_dir, exist_ok=True)
     setup_xml = setup_xml or os.path.join(out_dir, "setup_JRA_mew.xml")

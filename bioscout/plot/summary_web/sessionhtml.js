@@ -53,12 +53,14 @@ const msd = (v, d = 2) => { const f = v.filter(Number.isFinite); if (!f.length) 
 
 /** one trial -> the normalised curves this page uses */
 function reduce(D) {
-  const t = D.t, R = { sides: {}, methods: Object.fromEntries(Object.entries(D.methods).map(([k, v]) => [k, v.ok])), invivo: {} };
+  const t = D.t, R = { sides: {}, methods: Object.fromEntries(Object.entries(D.methods).map(([k, v]) => [k, v.ok])), invivo: {},
+                       mlabels: Object.fromEntries(Object.entries(D.methods).map(([k, v]) => [k, v.label])),
+                       kin: Object.fromEntries(Object.entries(D.kin || {}).map(([c, y]) => [c, norm(t, y)])) };
   for (const [s, side] of Object.entries(D.sides)) {
     const o = { joints: {}, muscles: {} };
     for (const j of JOINTS) {
       const J = side.joints[j]; if (!J) continue;
-      const r = { angle: norm(t, J.angle), id: norm(t, J.idMoment), m: {} };
+      const r = { angle: norm(t, J.angle), id: norm(t, J.idMoment), m: {}, rmse: Number.isFinite(J.rmse) ? J.rmse : null };
       for (const [k, m] of Object.entries(J.m || {})) {
         r.m[k] = { jcf: norm(t, m.jcf), mom: norm(t, m.momTotal), groups: {}, mgroups: {} };
         for (const [g, y] of Object.entries(m.momGroups || {})) r.m[k].mgroups[g] = norm(t, y);
@@ -104,10 +106,87 @@ h1{font-size:17px;margin:0 0 8px} h2{font-size:15px;margin:22px 18px 4px}
 .p{height:300px;background:var(--panel);border:1px solid var(--soft);border-radius:6px}
 table{border-collapse:collapse;margin:6px 18px;background:var(--panel);font-size:12px}
 td,th{border:1px solid var(--line);padding:3px 8px;text-align:right} th{background:var(--th)} td:first-child,th:first-child{text-align:left}
-.topbox{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:flex-start}
+td.act{text-align:left;font-size:11px;color:var(--mute);max-width:260px} .topbox{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:flex-start}
 .ctrl{margin:6px 0;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;position:sticky;top:60px}
 .ctrl .row b{min-width:62px} tr.off td{opacity:.45} td label{font-weight:400}
-.note{color:var(--mute);margin:2px 18px} button.tiny{font-size:11px;padding:0 6px;margin-left:4px}`;
+.notes{max-width:1100px;margin:4px 18px 0;font-size:12.5px;line-height:1.45} .notes p{margin:6px 0} .notes ul{margin:4px 0;padding-left:20px}
+.note{color:var(--mute);margin:2px 18px} button.tiny{font-size:11px;padding:0 6px;margin-left:4px}
+.sec > h2{cursor:pointer;user-select:none} .sec.folded > :not(h2){display:none} .fold{display:inline-block;width:1.1em;color:var(--mute)}
+.intro{max-width:1200px;margin:4px 18px 0;font-size:13px;line-height:1.5} .intro h3,.intro h4{margin:14px 0 4px} .intro p{margin:6px 0} .intro ul{margin:4px 0;padding-left:20px}
+.intro table.md{border-collapse:collapse;margin:6px 0;font-size:12.5px} .intro table.md td,.intro table.md th{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
+.intro .src{color:var(--mute);font-size:11px}`;
+
+/** session.yaml summary_notes -> HTML: blank line = paragraph, "- " = bullet, **bold**, `code`. */
+function notesHtml(txt) {
+  if (!txt || !String(txt).trim()) return "";
+  const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inl = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
+  return String(txt).trim().split(/\n\s*\n/).map((blk) => {
+    const L = blk.split("\n");
+    if (L.every((l) => /^\s*- /.test(l) || /^\s{2,}\S/.test(l))) {
+      const items = []; for (const l of L) { if (/^\s*- /.test(l)) items.push(l.replace(/^\s*- /, "")); else items[items.length - 1] += " " + l.trim(); }
+      return "<ul>" + items.map((i) => "<li>" + inl(i) + "</li>").join("") + "</ul>";
+    }
+    return "<p>" + inl(L.join(" ")) + "</p>";
+  }).join("");
+}
+
+/** small markdown -> HTML for the Intro section: # headings, pipe tables, - bullets (with indented
+ *  continuation lines), --- rules, paragraphs; inline **bold**, *italic*, `code`. */
+function mdHtml(txt) {
+  const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inl = (x) => esc(x).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
+  const L = String(txt || "").replace(/\r/g, "").split("\n"), out = [];
+  let i = 0;
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  while (i < L.length) {
+    const l = L[i];
+    if (!l.trim()) { i++; continue; }
+    let m;
+    if ((m = l.match(/^(#{1,4})\s+(.*)/))) { const n = Math.min(6, m[1].length + 2); out.push(`<h${n}>${inl(m[2])}</h${n}>`); i++; continue; }
+    if (/^\s*-{3,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^\s*\|/.test(l) && i + 1 < L.length && /^\s*\|?\s*:?-{2,}/.test(L[i + 1])) {
+      const head = cells(l); i += 2; const rows = [];
+      while (i < L.length && /^\s*\|/.test(L[i])) rows.push(cells(L[i++]));
+      out.push(`<table class=md><tr>${head.map((c) => `<th>${inl(c)}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</table>`);
+      continue;
+    }
+    if (/^\s*[-*] /.test(l)) {
+      const items = [];
+      while (i < L.length && (/^\s*[-*] /.test(L[i]) || (/^\s{2,}\S/.test(L[i]) && items.length))) {
+        if (/^\s*[-*] /.test(L[i])) items.push([L[i].match(/^\s*/)[0].length, L[i].replace(/^\s*[-*] /, "")]);
+        else items[items.length - 1][1] += " " + L[i].trim();
+        i++;
+      }
+      out.push("<ul>" + items.map(([ind, t]) => `<li${ind >= 2 ? ' style="margin-left:18px"' : ""}>${inl(t)}</li>`).join("") + "</ul>");
+      continue;
+    }
+    const para = [];
+    while (i < L.length && L[i].trim() && !/^(#{1,4}\s|\s*[-*] |\s*\||\s*-{3,}\s*$)/.test(L[i])) para.push(L[i++]);
+    out.push(`<p>${inl(para.join(" "))}</p>`);
+  }
+  return out.join("\n");
+}
+
+/** every <h2> and what follows it up to the next <h2> -> a foldable <section>; a click on the ▾ (or on the
+ *  heading text, not on its tick boxes) folds it; plots redraw at their width when unfolded */
+function foldable(root) {
+  const kids = [...root.children]; let sec = null;
+  for (const el of kids) {
+    if (el.tagName === "H2") {
+      sec = document.createElement("section"); sec.className = "sec"; root.insertBefore(sec, el);
+      const b = document.createElement("span"); b.className = "fold"; b.textContent = "▾"; el.prepend(b);
+    }
+    if (sec) sec.appendChild(el);
+  }
+  root.addEventListener("click", (ev) => {
+    const h = ev.target.closest && ev.target.closest(".sec > h2"); if (!h) return;
+    if (ev.target.closest("label,input,select,button")) return;
+    const s = h.parentElement; s.classList.toggle("folded");
+    h.querySelector(".fold").textContent = s.classList.contains("folded") ? "▸" : "▾";
+    if (!s.classList.contains("folded")) window.dispatchEvent(new Event("resize"));
+  });
+}
 
 export async function sessionPage(data, root) {
   root.innerHTML = `<p style="padding:40px;color:#888">reading ${data.trials.length} trial(s) ...</p>`;
@@ -124,7 +203,17 @@ export async function sessionPage(data, root) {
   ITS.forEach((it, k) => { if (!it.color) it.color = PALETTE[k % PALETTE.length]; });
   const COL = Object.fromEntries(ITS.map((i) => [i.name, i.color])), LAB = Object.fromEntries(ITS.map((i) => [i.name, i.label]));
   const TRIALS = [...new Set(E.map((e) => e.trial))].sort(), TASKS = [...new Set(E.map((e) => e.task))].sort();
-  const METH = METHODS.filter((m) => E.some((e) => e.R.methods[m.key]));
+  // the fixed methods plus every mew variant any run has (muscle_forces/mew_<name>, 2026-11-27)
+  const MALL = [...METHODS, ...[...new Set(E.flatMap((e) => Object.keys(e.R.methods)))].filter((k) => !METHODS.some((m) => m.key === k)).sort()
+    .map((k) => ({ key: k, label: (E.find((e) => e.R.mlabels && e.R.mlabels[k]) || { R: { mlabels: {} } }).R.mlabels[k] || k }))];
+  const METH = MALL.filter((m) => E.some((e) => e.R.methods[m.key]));
+  // joint kinematics tick boxes: every IK coordinate (side suffix dropped), dependent knee / patella ones left out
+  const KQ_ORDER = ["pelvis_tilt", "pelvis_list", "pelvis_rotation", "pelvis_tx", "pelvis_ty", "pelvis_tz", "hip_flexion", "hip_adduction", "hip_rotation",
+                    "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle", "mtp_angle", "lumbar_extension", "lumbar_bending", "lumbar_rotation"];
+  const KQ = [...new Set(E.flatMap((e) => Object.keys(e.R.kin || {})).map((c) => c.replace(/_[rl]$/, "")))]
+    .filter((q) => !/cond|patella|beta|_constrained/.test(q))
+    .sort((a, b) => ((KQ_ORDER.indexOf(a) + 1 || 99) - (KQ_ORDER.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+  const KQ_ON = ["hip_flexion", "knee_angle", "ankle_angle"].filter((q) => KQ.includes(q));
   const st = { its: new Set(ITS.map((i) => i.name)), trials: new Set(TRIALS), method: (METH[0] || { key: "so" }).key,
                side: data.side || "r", mode: "mean", ref: ITS[0] ? ITS[0].name : "" };
 
@@ -134,10 +223,11 @@ export async function sessionPage(data, root) {
   root.innerHTML = `<style>${CSS}</style><header>
   <button id=theme class=tiny title="light / dark">◐ dark</button><h1>${data.title} — session summary <span style="font-weight:400;color:#888">(${E.length} iteration × trial runs)</span></h1>
   </header>
-  <h2>Summary per iteration</h2><div class=topbox><div id=tab></div><div class=ctrl>
+  ${(data.intro || []).length ? `<h2>Intro</h2><div class=intro>${data.intro.map((x) => `<p class=src>${x.path.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>${mdHtml(x.md)}`).join("<hr>")}</div>` : ""}
+  <h2>Summary per iteration</h2><div class=topbox><div><div id=tab></div><div id=notes class=notes>${notesHtml(data.notes)}</div></div><div class=ctrl>
   <div class=row><b>Trials</b>${TRIALS.map((t) => chk("tr", t, t, true)).join("")}
     ${TASKS.map((k) => `<button class=tiny data-task="${k}">${k} only</button>`).join("")}<button class=tiny data-all=tr>all</button></div>
-  <div class=row><b>Method</b>${METHODS.map((m) => rad("me", m.key, m.label, m.key === st.method, !METH.includes(m))).join("")}
+  <div class=row><b>Method</b>${MALL.map((m) => rad("me", m.key, m.label, m.key === st.method, !METH.includes(m))).join("")}
     <b style="margin-left:20px">Side</b>${["r", "l"].map((s) => rad("sd", s, s === "r" ? "right" : "left", s === st.side)).join("")}</div>
   <div class=row><b>Arrange</b>${rad("md", "overlay", "overlay (each trial)", false)}${rad("md", "mean", "mean ± SD over trials", true)}${rad("md", "diff", "difference to", false)}
     <select id=ref>${ITS.map((i) => `<option value="${i.name}">${i.label}</option>`).join("")}</select></div>
@@ -151,11 +241,15 @@ export async function sessionPage(data, root) {
   <h2>Joint moments by group (N m/kg) <span style="font-weight:400;font-size:13px">${["hip_flexion","hip_adduction","hip_rotation","knee_angle","ankle_angle","subtalar_angle"].map((d) => `<label><input type=checkbox data-g=sd value=${d} ${["hip_flexion", "knee_angle", "ankle_angle"].includes(d) ? "checked" : ""}>${d.replace("_angle", "").replace("_", " ")}</label>`).join(" ")}</span></h2>
   <p class=note>rows = ticked DoFs, columns = ticked iterations: muscle groups, ligaments and reserves of the method stacked (mean over the picked trials), solid line = inverse dynamics</p>
   <div id=mstack style="display:grid;gap:6px;padding:0 12px"></div><div class=leg id=mleg></div>
-  <h2>Joint angles (deg)</h2><div class=grid>${JOINTS.map((j) => `<div class=p id=ang_${j}></div>`).join("")}</div>
+  <h2>Joint kinematics <span style="font-weight:400;font-size:13px">${KQ.map((q) => `<label><input type=checkbox data-g=kq value=${q} ${KQ_ON.includes(q) ? "checked" : ""}>${q.replace(/_/g, " ")}</label>`).join(" ")}</span></h2>
+  <p class=note>deg (pelvis translations in m) · the side's own coordinate (_r / _l) where there is one · marker RMSE = inverse-kinematics error of the markers around the hip / knee / ankle</p>
+  <div class=grid id=kin></div>
   <h2>Muscle dynamics <span style="font-weight:400;font-size:12px;color:var(--mute)">(per muscle: activation, dotted = EMG envelope · normalised fibre length · fibre velocity · force, thin dotted = the solver's passive force (none for SO) · moment arms about the DoFs it crosses)</span></h2><div class=grid5 id=acts></div>
   <h2>Ligament dynamics <span style="font-weight:400;font-size:12px;color:var(--mute)">(the model's passive Ligaments: total moment about each hip DoF, then per ligament strain = length / resting length − 1 and force; they only pull once strain &gt; 0)</span></h2>
   <div class=grid id=ligmom></div><div id=ligs style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 12px;margin-top:6px"></div><div class=grid id=ligdir style="margin-top:6px"></div><style>#ligs .p{height:380px}</style>
   <p class=note style="margin:20px 18px 40px">built by bioscout (plot/session_summary.py + summary_web/sessionhtml.js) · rebuild: <code>bioscout plot session_summary &lt;session&gt;</code></p>`;
+
+  foldable(root);
 
   root.addEventListener("change", (ev) => {
     const el = ev.target; if (!el || el.tagName !== "INPUT") return;
@@ -163,6 +257,7 @@ export async function sessionPage(data, root) {
     if (g === "it") el.checked ? st.its.add(el.value) : st.its.delete(el.value);
     else if (g === "tr") el.checked ? st.trials.add(el.value) : st.trials.delete(el.value);
     else if (g === "sj") el.checked ? st.sj.add(el.value) : st.sj.delete(el.value);
+    else if (g === "kq") el.checked ? st.kq.add(el.value) : st.kq.delete(el.value);
     else if (g === "sd") el.checked ? st.sd.add(el.value) : st.sd.delete(el.value);
     else if (el.name === "me") st.method = el.value; else if (el.name === "sd") st.side = el.value; else if (el.name === "md") st.mode = el.value;
     draw();
@@ -179,7 +274,37 @@ export async function sessionPage(data, root) {
   root.querySelectorAll("[data-task]").forEach((b) => b.onclick = () => {
     const ok = new Set(E.filter((e) => e.task === b.dataset.task).map((e) => e.trial)); setAll("tr", true, (v) => ok.has(v)); draw(); });
   root.querySelector("#ref").onchange = (ev) => { st.ref = ev.target.value; draw(); };
+  st.kq = new Set(KQ_ON);
   st.sj = new Set(["hip"]); st.sd = new Set(["hip_flexion", "knee_angle", "ankle_angle"]);
+
+  // ---- the picks survive a reload / rebuild (per session page, in this browser; 2026-11-27) ------
+  const SKEY = "bioscout.session.state:" + data.title;
+  const SETS = ["its", "trials", "sj", "sd", "kq"];
+  try {
+    const sv = JSON.parse(localStorage.getItem(SKEY) || "null");
+    if (sv) {
+      const known = { its: new Set(ITS.map((i) => i.name)), trials: new Set(TRIALS), sj: new Set(JOINTS), sd: null, kq: new Set(KQ) };
+      for (const k of SETS) if (Array.isArray(sv[k])) {
+        const v = sv[k].filter((x) => !known[k] || known[k].has(x));
+        if (v.length || k === "its") st[k] = new Set(v);
+      }
+      // iterations new since the last visit start ticked
+      if (Array.isArray(sv.allIts)) for (const i of ITS) if (!sv.allIts.includes(i.name)) st.its.add(i.name);
+      if (sv.method && METH.some((m) => m.key === sv.method)) st.method = sv.method;
+      if (sv.side === "r" || sv.side === "l") st.side = sv.side;
+      if (["overlay", "mean", "diff"].includes(sv.mode)) st.mode = sv.mode;
+      if (sv.ref && ITS.some((i) => i.name === sv.ref)) st.ref = sv.ref;
+    }
+  } catch (e) {}
+  const saveState = () => { try {
+    localStorage.setItem(SKEY, JSON.stringify({ ...Object.fromEntries(SETS.map((k) => [k, [...st[k]]])),
+      allIts: ITS.map((i) => i.name), method: st.method, side: st.side, mode: st.mode, ref: st.ref })); } catch (e) {} };
+  // put the restored picks on the controls built above
+  root.querySelectorAll("input[data-g]").forEach((el) => {
+    const S = { it: st.its, tr: st.trials, sj: st.sj, sd: st.sd, kq: st.kq }[el.dataset.g]; if (S) el.checked = S.has(el.value); });
+  root.querySelectorAll("input[type=radio]").forEach((el) => {
+    const v = { me: st.method, sd: st.side, md: st.mode }[el.name]; if (v !== undefined) el.checked = el.value === v; });
+  { const r = root.querySelector("#ref"); if (r) r.value = st.ref; }
 
   // ---- light / dark (remembered per browser; first visit follows the system setting) ------------
   let dark;
@@ -195,7 +320,7 @@ export async function sessionPage(data, root) {
   // ---- drawing ----------------------------------------------------------------------------------
   const picked = (it) => E.filter((e) => e.it === it && st.trials.has(e.trial));
   // hover box: full trace names (no 15-character cut), readable in light and dark mode (2026-11-26)
-  const HL = { namelength: -1, bgcolor: "rgba(20,20,24,0.94)", bordercolor: "#666", font: { color: "#fff", size: 11 } };
+  const HL = { namelength: -1, bgcolor: "rgba(20,20,24,0.97)", bordercolor: "#888", align: "left", font: { color: "#fff", size: 13, family: "system-ui, Segoe UI, sans-serif" } };
   const lay = (title, ytitle, extra = {}) => ({ title: { text: title, font: { size: 13 } }, margin: { l: 50, r: 8, t: 30, b: 34 }, font: AX().font,
     xaxis: { title: { text: "% of trial window", font: { size: 11 } }, range: [0, 100], gridcolor: AX().grid, zerolinecolor: AX().zero },
     yaxis: { title: { text: ytitle, font: { size: 11 } }, zeroline: true, gridcolor: AX().grid, zerolinecolor: AX().zero },
@@ -244,7 +369,8 @@ export async function sessionPage(data, root) {
     const rows = ITS.map((it) => {
       const on = st.its.has(it.name);
       const tick = `<label><input type=checkbox data-g=it value="${it.name}" ${on ? "checked" : ""}><span class=sw style="background:${it.color}"></span>${it.label}</label>`;
-      if (!on) return `<tr class=off><td>${tick}</td><td></td>${JOINTS.map(() => "<td></td><td></td><td></td>").join("")}</tr>`;
+      const act = `<td class=act title="${String(it.actuatorsFull || "").replace(/"/g, "&quot;")}">${it.actuators || "–"}</td>`;
+      if (!on) return `<tr class=off><td>${tick}</td>${act}<td></td>${JOINTS.map(() => "<td></td><td></td><td></td>").join("")}</tr>`;
       const es = picked(it.name), cells = [];
       for (const j of JOINTS) {
         const pk = [], rm = [], r2 = [];
@@ -264,14 +390,14 @@ export async function sessionPage(data, root) {
         }
         cells.push(msd(pk), msd(rm), msd(r2));
       }
-      return `<tr><td>${tick}</td><td>${es.length}</td>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+      return `<tr><td>${tick}</td>${act}<td>${es.length}</td>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
     });
     const ivRow = JOINTS.map((j) => { const v = []; const seen = new Set();
       for (const e of E) if (st.trials.has(e.trial) && !seen.has(e.trial) && ivOK(e) && e.R.invivo[j]) { seen.add(e.trial); v.push(peak(e.R.invivo[j])); }
       return `<td>${msd(v)}</td><td></td><td></td>`; }).join("");
-    root.querySelector("#tab").innerHTML = `<table><tr><th rowspan=2>iteration (${st.method.toUpperCase()}, ${st.side}) <button class=tiny data-all=it>all</button><button class=tiny data-none=it>none</button></th><th rowspan=2>trials</th>${JOINTS.map((j) => `<th colspan=3>${j}</th>`).join("")}</tr>
+    root.querySelector("#tab").innerHTML = `<table><tr><th rowspan=2>iteration (${st.method.toUpperCase()}, ${st.side}) <button class=tiny data-all=it>all</button><button class=tiny data-none=it>none</button></th><th rowspan=2>SO actuators</th><th rowspan=2>trials</th>${JOINTS.map((j) => `<th colspan=3>${j}</th>`).join("")}</tr>
       <tr>${JOINTS.map(() => "<th>peak JCF (BW)</th><th>RMSE vs in vivo</th><th>r²</th>").join("")}</tr>${rows.join("")}
-      <tr><td><i>in vivo</i></td><td></td>${ivRow}</tr></table>`;
+      <tr><td><i>in vivo</i></td><td></td><td></td>${ivRow}</tr></table>`;
   }
 
   function contrib(j) {
@@ -308,6 +434,19 @@ export async function sessionPage(data, root) {
     }
     return tr;
   }
+  /** hover text per point: every group ranked by |contribution|, value and % of the sum of the positive
+   *  contributions (what the stack adds up to); acting-against groups (below 0) are marked with a minus */
+  function rankHover(groups, unit) {
+    const gs = Object.entries(groups).filter(([, y]) => y && y.some((v) => Math.abs(v || 0) > 1e-4));
+    return PCT.map((i) => {
+      const rows = gs.map(([g, y]) => [g, y[i] || 0]).filter(([, v]) => Math.abs(v) > 1e-3).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+      const posSum = rows.reduce((a, [, v]) => a + Math.max(0, v), 0) || 1;
+      return rows.map(([g, v]) => `<span style="color:${GC[g] || "#888"}">■</span> ${g.replace(/_/g, " ")}: ${v.toFixed(2)} ${unit} (${(100 * v / posSum).toFixed(0)}%)`).join("<br>");
+    });
+  }
+  /** a hover-only line on the total, carrying the ranked breakdown */
+  const hoverLine = (y, label, unit, groups) => ({ x: PCT, y, mode: "lines", line: { color: INK(), width: 2.2 }, name: label,
+    text: rankHover(groups, unit), hovertemplate: `<b>%{x:.0f}% · ${label} %{y:.2f} ${unit}</b><br>%{text}<extra></extra>` });
   /** HTML legend under a row of stack plots: the groups that appear, in stack order, + the line glyphs */
   function legend(id, groups, lines) {
     const el = root.querySelector("#" + id); if (!el) return;
@@ -332,12 +471,13 @@ export async function sessionPage(data, root) {
         const tot = es.map((e) => J(e, j).m[st.method].jcf).filter(Boolean);
         const iv = es.filter(ivOK).map((e) => e.R.invivo[j]).filter(Boolean);
         const tr = stackTraces(G, {}, used);
-        if (tot.length) { const m = mean(tot); ymax = Math.max(ymax, ...m.filter(Number.isFinite)); tr.push({ x: PCT, y: m, mode: "lines", line: { color: INK(), width: 2.2 }, name: "|JCF|" }); }
-        if (iv.length) { hasIv = true; const m = mean(iv); ymax = Math.max(ymax, ...m.filter(Number.isFinite)); tr.push({ x: PCT, y: m, mode: "lines", line: { color: INK(), width: 2, dash: "dash" }, name: "in vivo" }); }
+        if (tot.length) { const m = mean(tot); ymax = Math.max(ymax, ...m.filter(Number.isFinite)); tr.push(hoverLine(m, "|JCF|", "BW", G)); }
+        if (iv.length) { hasIv = true; const m = mean(iv); ymax = Math.max(ymax, ...m.filter(Number.isFinite)); tr.push({ x: PCT, y: m, mode: "lines", line: { color: INK(), width: 2, dash: "dash" }, name: "in vivo",
+          hovertemplate: "in vivo %{y:.2f} BW<extra></extra>" }); }
         return [it, tr, es.length];
       });
       per.forEach(([it, tr, n], k) => P(`js_${j}_${it.name}`, tr, { ...lay(`<span style="color:${it.color}">${it.label}</span> · ${j} (n=${n})`, k ? "" : `${j} JCF (BW)`),
-        yaxis: { range: [-0.5, ymax * 1.08 || 1], gridcolor: AX().grid, zerolinecolor: AX().zero }, hovermode: "closest", hoverlabel: HL, showlegend: false }));
+        yaxis: { range: [-0.5, ymax * 1.08 || 1], gridcolor: AX().grid, zerolinecolor: AX().zero }, hovermode: "x unified", hoverlabel: HL, showlegend: false }));
     }
     legend("jleg", used, [["|JCF|", ""], ...(hasIv ? [["in vivo (implant)", "d"]] : [])]);
   }
@@ -356,12 +496,12 @@ export async function sessionPage(data, root) {
         for (const x of tr) for (const v of x.y) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
         const id = es.map((e) => Mo(e, d).id).filter(Boolean);
         if (id.length) { const m = mean(id); m.forEach((v) => { if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-          tr.push({ x: PCT, y: m, mode: "lines", line: { color: INK(), width: 2 }, name: "inverse dynamics" }); }
+          tr.push({ ...hoverLine(m, "inverse dynamics", "N m/kg", G), line: { color: INK(), width: 2 } }); }
         return [it, tr, es.length];
       });
       const pad = 0.05 * (hi - lo || 1);
       per.forEach(([it, tr, n], k) => P(`ms_${d}_${it.name}`, tr, { ...lay(`<span style="color:${it.color}">${it.label}</span> · ${d}_${st.side} (n=${n})`, k ? "" : "N m/kg"),
-        yaxis: { range: [lo - pad, hi + pad], gridcolor: AX().grid, zerolinecolor: AX().zero }, hovermode: "closest", hoverlabel: HL, showlegend: false }));
+        yaxis: { range: [lo - pad, hi + pad], gridcolor: AX().grid, zerolinecolor: AX().zero }, hovermode: "x unified", hoverlabel: HL, showlegend: false }));
     }
     legend("mleg", used, [["inverse dynamics", ""]]);
   }
@@ -410,9 +550,26 @@ export async function sessionPage(data, root) {
     }
   }
 
+  function kinSection(dt) {
+    const box = root.querySelector("#kin"), qs = KQ.filter((q) => st.kq.has(q));
+    box.innerHTML = qs.map((q) => `<div class=p id="kin_${q}"></div>`).join("");
+    const RJ = { hip_flexion: "hip", knee_angle: "knee", ankle_angle: "ankle" };
+    for (const q of qs) {
+      const key = (e) => (e.R.kin[`${q}_${st.side}`] ? `${q}_${st.side}` : q);
+      const j = RJ[q];
+      // marker RMSE of the markers around this joint (inverse kinematics), mean over the picked trials, per iteration
+      const rm = j ? ITS.filter((i) => st.its.has(i.name)).map((i) => { const v = picked(i.name).map((e) => J(e, j) && J(e, j).rmse).filter(Number.isFinite);
+        return v.length ? `<span style="color:${i.color}">${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)}</span>` : ""; }).filter(Boolean) : [];
+      const nm = E.find((e) => e.R.kin[`${q}_${st.side}`]) ? `${q}_${st.side}` : q;
+      P(`kin_${q}`, curves((e) => (e.R.kin || {})[key(e)]), lay(`${nm}${dt}` + (rm.length ? `<br><span style="font-size:11px">marker RMSE (mm): ${rm.join(" · ")}</span>` : ""),
+        /^pelvis_t[xyz]$/.test(q) ? "m" : "deg", { margin: { l: 50, r: 8, t: rm.length ? 48 : 30, b: 34 } }));
+    }
+  }
+
   let _drawQ = 0;
   function draw() { if (!_drawQ) _drawQ = requestAnimationFrame(() => { _drawQ = 0; drawNow(); }); }
   function drawNow() {
+    saveState();
     table();
     jcfStack();
     momStack();
@@ -421,8 +578,8 @@ export async function sessionPage(data, root) {
       P(`jcf_${j}`, [...curves((e) => J(e, j) && J(e, j).m[st.method] && J(e, j).m[st.method].jcf), ...black((e) => (ivOK(e) ? e.R.invivo[j] : null), "dash", "in vivo")], lay(`${j}${dt}`, "BW"));
       contrib(j);
       P(`mom_${j}`, [...curves((e) => J(e, j) && J(e, j).m[st.method] && J(e, j).m[st.method].mom), ...black((e) => J(e, j) && J(e, j).id, "solid", "ID")], lay(`${COORD[j]}_${st.side}${dt}`, "N m/kg"));
-      P(`ang_${j}`, curves((e) => J(e, j) && J(e, j).angle), lay(`${COORD[j]}_${st.side}${dt}`, "deg"));
     }
+    kinSection(dt);
     // muscles present in any picked run, EMG-mapped first; one row each: act | l/l0 | v | force | moment arm
     const mus = new Map();
     for (const e of E) if (st.its.has(e.it) && st.trials.has(e.trial)) for (const [m, v] of Object.entries((e.R.sides[st.side] || {}).muscles || {})) if (v.act[st.method] || v.nfl) mus.set(m, (mus.get(m) || 0) + (v.emg ? 100 : 1));

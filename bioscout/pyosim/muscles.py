@@ -31,11 +31,82 @@ def _wrap_objects(root):
     return out
 
 
-def read_muscles(path):
+def read_ligaments(path):
+    """The model's OpenSim Ligament forces as muscle-like path dicts, plus what their tension needs:
+    pcsa (N), resting length L0 (m) and the force-length curve (x = L / L0, y = F / pcsa). Their force
+    is passive: a function of the pose, not something a solver chooses (2026-11-27)."""
+    root = ET.parse(path).getroot()
+    out = []
+    for L in read_muscles(path, tags=("Ligament",)):
+        el = next(e for e in root.iter("Ligament") if e.get("name") == L["name"])
+        sp = el.find("force_length_curve/SimmSpline")
+        if sp is None:                      # OpenSim 4: <SimmSpline name="force_length_curve">
+            sp = next((c for c in el if c.get("name") == "force_length_curve" and c.find("x") is not None), None)
+        x = [float(v) for v in (sp.findtext("x") if sp is not None else "1 1.1").split()]
+        y = [float(v) for v in (sp.findtext("y") if sp is not None else "0 1").split()]
+        L.update(pcsa=float(el.findtext("pcsa_force") or 0), L0=float(el.findtext("resting_length") or 0),
+                 curve=(np.array(x), np.array(y)))
+        out.append(L)
+    return out
+
+
+def simm_spline(x, y):
+    """OpenSim's SimmSpline (the Forsythe-Malcolm-Moler cubic spline, end conditions from cubics
+    through the first / last four points; linear beyond the ends) -> f(xq)."""
+    x = np.asarray(x, float); y = np.asarray(y, float); n = len(x)
+    if n < 2:
+        return lambda q: np.full(np.shape(q), y[0] if n else 0.0)
+    if n < 4:                                    # SimmSpline with < 4 points: straight segments
+        return lambda q: np.interp(q, x, y, left=None, right=None)
+    b, c, d = np.zeros(n), np.zeros(n), np.zeros(n)
+    nm1 = n - 1
+    d[0] = x[1] - x[0]; c[1] = (y[1] - y[0]) / d[0]
+    for i in range(1, nm1):
+        d[i] = x[i + 1] - x[i]; b[i] = 2.0 * (d[i - 1] + d[i])
+        c[i + 1] = (y[i + 1] - y[i]) / d[i]; c[i] = c[i + 1] - c[i]
+    b[0] = -d[0]; b[nm1] = -d[n - 2]; c[0] = c[nm1] = 0.0
+    if n > 3:
+        c[0] = c[2] / (x[3] - x[1]) - c[1] / (x[2] - x[0])
+        c[nm1] = c[n - 2] / (x[nm1] - x[n - 3]) - c[n - 3] / (x[n - 2] - x[n - 4])
+        c[0] = c[0] * d[0] * d[0] / (x[3] - x[0])
+        c[nm1] = -c[nm1] * d[n - 2] * d[n - 2] / (x[nm1] - x[n - 4])
+    for i in range(1, n):
+        t = d[i - 1] / b[i - 1]; b[i] -= t * d[i - 1]; c[i] -= t * c[i - 1]
+    c[nm1] /= b[nm1]
+    for i in range(n - 2, -1, -1):
+        c[i] = (c[i] - d[i] * c[i + 1]) / b[i]
+    b[nm1] = (y[nm1] - y[n - 2]) / d[n - 2] + d[n - 2] * (c[n - 2] + 2.0 * c[nm1])
+    for i in range(nm1):
+        b[i] = (y[i + 1] - y[i]) / d[i] - d[i] * (c[i + 1] + 2.0 * c[i])
+        d[i] = (c[i + 1] - c[i]) / d[i]; c[i] *= 3.0
+    c[nm1] *= 3.0; d[nm1] = d[n - 2]
+
+    def f(q):
+        q = np.asarray(q, float); out = np.empty_like(q)
+        lo, hi = q < x[0], q > x[nm1]
+        out[lo] = y[0] + b[0] * (q[lo] - x[0]); out[hi] = y[nm1] + b[nm1] * (q[hi] - x[nm1])
+        mid = ~(lo | hi)
+        k = np.clip(np.searchsorted(x, q[mid], side="right") - 1, 0, n - 2)
+        dx = q[mid] - x[k]
+        out[mid] = y[k] + dx * (b[k] + dx * (c[k] + dx * d[k]))
+        return out
+    return f
+
+
+def ligament_tension(lig, length):
+    """OpenSim Ligament tension (N) for path lengths (B,): zero while the path is shorter than the
+    resting length, else pcsa * force_length_curve(L / L0) (the curve is OpenSim's SimmSpline)."""
+    L = np.asarray(length, float)
+    r = L / max(lig["L0"], 1e-12)
+    f = simm_spline(*lig["curve"])(r)
+    return lig["pcsa"] * np.where(L < lig["L0"], 0.0, f)
+
+
+def read_muscles(path, tags=MUSCLE_TAGS):
     root = ET.parse(path).getroot()
     wraps = _wrap_objects(root)
     out = []
-    for tag in MUSCLE_TAGS:
+    for tag in tags:
         for m in root.iter(tag):
             if (m.findtext("appliesForce") or "true").strip() == "false":
                 continue
@@ -225,6 +296,20 @@ def _multiwrap_length(X, wraps, frames, geometric=False):
         a, b = first[k], first[k + 1]
         total += arcs.get(a[2], a[3]) if a[3] is not None else np.linalg.norm(b[0] - a[0])
     return total
+
+def force_nodes(mu, X, wrap_frames):
+    """The path a muscle's force acts along in ONE pose: [(ground point, body, arc to the next node)].
+    Path points sit on their own body; where the path wraps, the two tangent points sit on the wrap
+    object's body and the stretch between them is an arc (no straight pull along it). The same path
+    moment_arms() follows (the second wrapping pass). X: [(3,) ground points], one per path point;
+    wrap_frames: per wrap object (to_local, to_ground)."""
+    nodes = [[x, float(i), None, None] for i, x in enumerate(X)]
+    if mu["wraps"]:
+        nodes = _multiwrap_pass(nodes, mu["wraps"], wrap_frames)
+        nodes = _multiwrap_pass([list(n) for n in nodes], mu["wraps"], wrap_frames)
+    return [(n[0], mu["pts"][int(n[1])][0] if n[2] is None else mu["wraps"][n[2]]["body"], n[3] is not None)
+            for n in nodes]
+
 
 class Paths:
     def __init__(self, model, osim_path):

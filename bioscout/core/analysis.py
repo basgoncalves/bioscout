@@ -1112,7 +1112,7 @@ class Project:
         os.chdir(self.dir)   # reset cwd (Analyse() chdir's into trial folders)
 
         # Auto-start a run log (once per process) in <project>/logs/ so every
-        # bioscout run is logged without the caller doing anything.
+        # a bioscout command is logged without the caller doing anything.
         try:
             _u.start_logging  # ensure utils.shared is loaded
             _u.shared.ensure_logging(name=f"Project {os.path.basename(str(self.dir))}",
@@ -1137,7 +1137,7 @@ class Project:
         # looked like the same list back when it happened to hold one folder
         # per participant; the moment a project organises models by MODEL
         # (Catelli/, Rajagopal_FAIS/, personalised/) that coincidence breaks and
-        # `bioscout run 022` answers "subject 022 not found; have ['Catelli',
+        # a lookup of subject 022 answers "subject 022 not found; have ['Catelli',
         # 'Rajagopal_FAIS', 'personalised']" — naming model families as if they
         # were people. simulations/ is the authoritative list; models/ stays as
         # the fallback for projects that genuinely key models by participant and
@@ -6084,8 +6084,9 @@ class Analyse:
             _forces_rel = self.so_forces
         elif forces_type == 'ceinms':
             _forces_rel = self.jra_forces_ceinms
-        elif forces_type == 'mew':
-            _forces_rel = os.path.join("muscle_forces", "mew", "MuscleForces.sto")
+        elif forces_type == 'mew' or str(forces_type).startswith('mew_'):
+            # mew_<out_name> (e.g. mew_jcf1): the variant's own folder, muscle_forces/mew_<out_name>/
+            _forces_rel = os.path.join("muscle_forces", str(forces_type), "MuscleForces.sto")
         elif forces_type == 'cmc':
             _fp = self.forward_paths()
             _forces_rel = _fp["cmc_force_rs"] if os.path.isfile(_fp["cmc_force_rs"]) else _fp["cmc_force"]

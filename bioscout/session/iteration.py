@@ -114,7 +114,7 @@ def _in_step_log(t, step, fn, **kw):
     path = os.path.join(t.path, rel)
     try:                                         # "[<trial>]: path -> <folder>" once, in the run log
         from bioscout.utils.shared import trial_header as _th
-        _th(t.path)
+        _th(t.path, out=os.path.dirname(path), label=label)
     except Exception:                            # noqa: BLE001
         pass
     try:                                         # live results page follows this trial (bioscout.plot.live)
@@ -2437,7 +2437,7 @@ class Iteration(IterationKeys):
                         log(f"  [mew JRA ERROR] {tn}: {_r['jcf_error']}")
                     res["mew"].append(tn)
                     try:                            # muscle_forces/mew/_MuscleMoments_* + summary
-                        t.calculate_muscle_moments(forces_type="mew")
+                        t.calculate_muscle_moments(forces_type=_mdir)       # mew or mew_<out_name>
                     except Exception as e:          # noqa: BLE001
                         log(f"  [mew] muscle moments skipped: {e}")
                     # like SO: joint_contact_forces/jra_<mew>.png + contributions/<mew>.sto/.png

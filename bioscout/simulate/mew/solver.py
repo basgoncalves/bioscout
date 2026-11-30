@@ -96,8 +96,18 @@ class FrameSolver:
                  dof_weights: Optional[np.ndarray] = None,
                  max_force_scale: float = 1.0, passes: Optional[int] = None,
                  tol: float = 1e-3, titin: Optional[TitinModel] = None,
-                 dofs=None, body_weight: Optional[float] = None):
+                 dofs=None, body_weight: Optional[float] = None, passive: bool = True,
+                 max_reserve: Optional[float] = None):
         self.mtu = mtu
+        #: passive=False: the passive fibre force is left out (force = gain * a only), as OpenSim's
+        #: static optimisation reports it -- for comparing mew with SO (2026-11-27)
+        self.passive = bool(passive)
+        #: max_reserve (N m): the moment the muscles may leave unmade per coordinate, as SO's
+        #: reserve actuators. The moment equation becomes (near-)hard and the reserves are
+        #: bounded to +-max_reserve, so the muscles have to make the rest up to a = 1 --
+        #: the JCF / EMG terms can then only redistribute force, not drop moment. None =
+        #: the soft moment term (alpha) as before (2026-11-27)
+        self.max_reserve = float(max_reserve) if max_reserve else None
         self.w = weights
         self.dof_weights = dof_weights
         self.max_force_scale = float(max_force_scale)
@@ -187,6 +197,8 @@ class FrameSolver:
             for _pass in range(self.passes):
                 st = self.mtu.state(l_mt[i], v_mt[i], a=a,
                                     l_m_prev=l_m_prev, dt=self._dt)
+                if not self.passive:
+                    st.passive = np.zeros_like(st.passive)
                 if self.titin is not None:
                     g_tit = self.titin.gain(st.l_m, l_bind, p.l_opt, fmax_eff, st.cos_pen)
                 gain = (st.gain + g_tit) * self.max_force_scale
@@ -222,10 +234,22 @@ class FrameSolver:
                     blocks.append(se * np.eye(nm))
                     rhs.append(se * a_prior[i])
 
+                if self.max_reserve:
+                    # unknowns [a, r]: R*gain*a + r = target (hard), |r| <= max_reserve,
+                    # r costs like an activation of a muscle with 1 N m * max_reserve strength
+                    rm = self.max_reserve
+                    A = np.hstack([np.vstack(blocks), np.zeros((sum(b.shape[0] for b in blocks), ndof))])
+                    hard = 1e3 * max(sa, 1.0)
+                    A = np.vstack([A, hard * np.hstack([A_mom, np.diag(dw)]),
+                                   np.hstack([np.zeros((ndof, nm)), max(sb, 0.1) * np.eye(ndof) / rm])])
+                    bvec = np.concatenate(rhs + [hard * b_mom, np.zeros(ndof)])
+                    lo = np.concatenate([np.zeros(nm), np.full(ndof, -rm)])
+                    hi = np.concatenate([np.ones(nm), np.full(ndof, rm)])
+                else:
+                    A, bvec, lo, hi = np.vstack(blocks), np.concatenate(rhs), 0.0, 1.0
                 try:
-                    sol = lsq_linear(np.vstack(blocks), np.concatenate(rhs),
-                                     bounds=(0.0, 1.0), max_iter=200)
-                    a_new = np.clip(sol.x, 0.0, 1.0)
+                    sol = lsq_linear(A, bvec, bounds=(lo, hi), max_iter=500)
+                    a_new = np.clip(sol.x[:nm], 0.0, 1.0)
                 except Exception:
                     n_failed += 1
                     a_new = a_prev.copy()
@@ -240,6 +264,8 @@ class FrameSolver:
             # is the converged one, not the one from the last linearisation point
             st = self.mtu.state(l_mt[i], v_mt[i], a=a, l_m_prev=l_m_prev,
                                 dt=self._dt)
+            if not self.passive:
+                st.passive = np.zeros_like(st.passive)
             if self.titin is not None:
                 g_tit = self.titin.gain(st.l_m, l_bind, p.l_opt, fmax_eff, st.cos_pen)
             f = (self.mtu.force(a, st) + a * g_tit) * self.max_force_scale

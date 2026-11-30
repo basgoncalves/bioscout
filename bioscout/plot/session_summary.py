@@ -80,6 +80,60 @@ def _iterations(ses, cfg):
             for n in names]
 
 
+def _actuators_text(it_cfg, tdirs):
+    """Short description of the SO actuators an iteration used, plus the full spec for the tooltip:
+    from its trials' muscle_forces/so/actuators_so.xml (what SO really ran with), else session.yaml."""
+    import statistics
+    import xml.etree.ElementTree as ET
+    spec = (it_cfg or {}).get("so_actuators")
+    full = (", ".join(f"{k}: {v}" for k, v in spec.items()) if isinstance(spec, dict)
+            else os.path.basename(str(spec)) if spec else "the model's own actuators")
+    xml = next((os.path.join(t, "muscle_forces", "so", "actuators_so.xml") for t in tdirs
+                if os.path.isfile(os.path.join(t, "muscle_forces", "so", "actuators_so.xml"))), None)
+    if not xml:
+        return (full if len(full) < 40 else full[:37] + "..."), full
+    try:
+        res, resid = {}, {}
+        for e in ET.parse(xml).getroot().iter():
+            f = e.findtext("optimal_force")
+            if f is None or not e.get("name"):
+                continue
+            nm, v = e.get("name"), float(f)
+            (res if nm.endswith("_reserve") else resid)[nm] = v
+        parts = []
+        if res:
+            med = statistics.median(res.values())
+            parts.append(f"reserves {med:.3g} N·m")
+            odd = {}
+            for k, v in res.items():
+                if abs(v - med) > 1e-6 * max(1, med):
+                    odd.setdefault(k[:-len("_reserve")].rstrip("_rl").rstrip("_"), []).append(v)
+            parts += [f"{k} {min(v):.3g}" + (f"–{max(v):.3g}" if f"{max(v):.3g}" != f"{min(v):.3g}" else "") for k, v in sorted(odd.items())]
+        else:
+            parts.append("no reserves")
+        pel = [v for k, v in resid.items() if k in ("FX", "FY", "FZ")]
+        if pel:
+            parts.append(f"residual F {min(pel):.0f}–{max(pel):.0f} N" if round(max(pel)) != round(min(pel)) else f"residual F {pel[0]:.0f} N")
+        return " · ".join(parts), full
+    except Exception:                                        # noqa: BLE001
+        return full, full
+
+
+def _intro(ses, spec):
+    """session.yaml ``summary_intro``: one markdown file or a list of them (relative to the session
+    folder, or absolute) -> [{"path", "md"}], shown as the page's first, "Intro", section. Read at
+    build time, so the page shows the file as it is when the summary is rebuilt."""
+    out = []
+    for p in ([spec] if isinstance(spec, str) else list(spec or [])):
+        f = p if os.path.isabs(str(p)) else os.path.normpath(os.path.join(ses, str(p)))
+        try:
+            with open(f, encoding="utf-8") as fh:
+                out.append({"path": f, "md": fh.read()})
+        except OSError as e:
+            out.append({"path": f, "md": f"*{os.path.basename(f)}: not readable ({e.strerror})*"})
+    return out
+
+
 def collect_session(ses, log=None):
     """{title, side, mass, iterations:[...], trials:[{it, trial, task, z}]} for a session folder."""
     from bioscout.plot.live import _cfg, collect
@@ -87,16 +141,19 @@ def collect_session(ses, log=None):
     cfg = _cfg(ses)
     trial_cfg = cfg.get("trials") or {}
     out = {"title": f"{os.path.basename(os.path.dirname(ses))} / {os.path.basename(ses)}",
-           "side": str(cfg.get("measured_side") or "r"),
+           "side": (lambda v: v if v in ("l", "r") else "r")(str(cfg.get("measured_side") or cfg.get("implanted_side") or "r").strip().lower()[:1]),   # implanted_side = old name (2026-11-27)
            "joint": str(cfg.get("instrumented_joint") or ""),
            "iterations": [], "trials": []}
     out["emgQuality"] = _emg_quality(ses)
+    out["notes"] = str(cfg.get("summary_notes") or "")    # session.yaml summary_notes: shown under the table
+    out["intro"] = _intro(ses, cfg.get("summary_intro"))   # session.yaml summary_intro: markdown file(s) -> "Intro" section
     for it, label, color in _iterations(ses, cfg):
         tdirs = sorted(os.path.dirname(p) for p in
                        glob.glob(os.path.join(ses, "3_iterations", it, "*", "external_biomechanics")))
         if not tdirs:
             continue
-        out["iterations"].append({"name": it, "label": label, "color": color})
+        _act, _act_full = _actuators_text((cfg.get("iterations") or {}).get(it), tdirs)
+        out["iterations"].append({"name": it, "label": label, "color": color, "actuators": _act, "actuatorsFull": _act_full})
         for t in tdirs:
             tn = os.path.basename(t)
             try:
@@ -109,7 +166,7 @@ def collect_session(ses, log=None):
             payload = json.dumps({"files": files, "mass": d.get("mass"), "emgMap": d.get("emgMap")})
             task = str((trial_cfg.get(tn) or {}).get("type") or re.sub(r"_\d+$", "", tn))
             out["trials"].append({"it": it, "trial": tn, "task": task,
-                                  "z": base64.b64encode(zlib.compress(payload.encode(), 9)).decode()})
+                                  "z": base64.b64encode(zlib.compress(payload.encode(), 6)).decode()})
     return out
 
 

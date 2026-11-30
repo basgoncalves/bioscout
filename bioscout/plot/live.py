@@ -304,7 +304,10 @@ def _contrib(path):
     import pandas as pd
     from bioscout.core.jcf_contributions import read_contributions, stack_group
     df, _ = read_contributions(path)
-    df = df.assign(g=df["source"].map(lambda s: stack_group(s).replace(" ", "_").replace("(", "").replace(")", "")))
+    # group per distinct source (a few hundred), not per row (millions): mapping every row through
+    # stack_group took ~0.4 s per file
+    grp = {s: stack_group(s).replace(" ", "_").replace("(", "").replace(")", "") for s in df["source"].unique()}
+    df = df.assign(g=df["source"].map(grp))
     w = df.groupby(["time", "joint", "g"])["along_total"].sum().unstack(["joint", "g"]).sort_index()
     cols = {f"{j}|{g}": w[(j, g)].to_numpy(float) for (j, g) in w.columns}
     return _sto_text(w.index.to_numpy(float), cols)
@@ -342,7 +345,12 @@ def collect(trial):
     so = mf.pick(os.path.join(trial, mf.method_dir("so")))
     ce = mf.pick(os.path.join(trial, mf.method_dir("ceinms")))
     mo = mf.pick(os.path.join(trial, mf.method_dir("moco")))
-    mw = mf.pick(os.path.join(trial, mf.method_dir("mew")))
+    # mew: MEW = the plain muscle_forces/mew; every variant muscle_forces/mew_<out_name> (e.g. mew_so_like,
+    # mew_so_like_jcf1) is its own method on the pages, key "mew_<out_name>" (2026-11-27)
+    _mw0 = mf.pick(os.path.join(trial, mf.method_dir("mew")))
+    mw = _mw0 if os.path.isfile(os.path.join(_mw0, "MuscleForces.sto")) else _mw0
+    mw_key = "mew"
+    mw_variants = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(trial, mf.DIR, "mew_*", "MuscleForces.sto")))
     cm = mf.pick(os.path.join(trial, mf.method_dir("cmc")))
     cm_f = next((f for f in (os.path.join(cm, "CMC_Actuation_force_resampled.sto"),
                              os.path.join(cm, "CMC_Actuation_force.sto")) if os.path.isfile(f)), None)
@@ -366,7 +374,14 @@ def collect(trial):
             src[an] = ap
         src[f"jra_{m}.sto"] = (os.path.join(mw, "JRA_ReactionLoads.sto") if m == "mew"
                                else jf.pick(os.path.join(J, jf.output(m))))
-        src[f"jra_{m}_contrib.sto"] = jf.pick(os.path.join(J, jf.contributions(m, "sto")))
+        src[f"jra_{m}_contrib.sto"] = jf.pick(os.path.join(J, jf.contributions(mw_key if m == "mew" else m, "sto")))
+    for _d in mw_variants:                                       # each mew variant: <key>__forces.sto, jra_<key>.sto, ...
+        _k = os.path.basename(_d)
+        src[f"{_k}__forces.sto"] = os.path.join(_d, "MuscleForces.sto")
+        src[f"{_k}__activations.sto"] = os.path.join(_d, "Activations.sto")
+        src[f"{_k}__forces_passive.sto"] = os.path.join(_d, "MuscleForcesPassive.sto")
+        src[f"jra_{_k}.sto"] = os.path.join(_d, "JRA_ReactionLoads.sto")
+        src[f"jra_{_k}_contrib.sto"] = jf.pick(os.path.join(J, jf.contributions(_k, "sto")))
     src["_LigamentMoments.sto"] = os.path.join(trial, "muscle_analysis", "_LigamentMoments.sto")   # model Ligaments (N m)
     src["_LigamentForces.sto"] = os.path.join(trial, "muscle_analysis", "_LigamentForces.sto")     # per ligament: N, strain %
     # passive fibre force (N) as the solver itself computed it -- SO has none (no passive in OpenSim SO)
@@ -374,7 +389,7 @@ def collect(trial):
     src["MEW_forces_passive.sto"] = os.path.join(mw, "MuscleForcesPassive.sto")
     src["MOCO_forces_passive.sto"] = os.path.join(mo, "moco_force_passive.sto")
     present = {k: v for k, v in src.items() if v and os.path.isfile(v)}
-    mom_files = [f for d in (so, ce, mo, mw, cm) for f in glob.glob(os.path.join(d, "_MuscleMoments_*.sto"))]
+    mom_files = [f for d in (so, ce, mo, mw, cm, *mw_variants) for f in glob.glob(os.path.join(d, "_MuscleMoments_*.sto"))]
     stamp = max([os.path.getmtime(v) for v in present.values()] +
                 [os.path.getmtime(f) for f in mom_files] + [0.0])
     files = {}
@@ -401,8 +416,13 @@ def collect(trial):
         sides = [m[-1] for ms in emg_map.values() for m in (ms or []) if re.search(r"_[rl]$", m)]
         side = "l" if sides and sides.count("l") > len(sides) / 2 else "r"
     title = f"{cfg.get('subject') or os.path.basename(os.path.dirname(ses))} · {cfg.get('session') or os.path.basename(ses)} · {tn} · {it}"
+    try:                                    # bioscout's EMG classifier labels for this trial
+        from bioscout.plot.session_summary import _emg_quality
+        emg_q = _emg_quality(ses).get(tn, {})
+    except Exception:                       # noqa: BLE001
+        emg_q = {}
     return dict(files=files, mass=float(cfg.get("body_mass") or 0), emgMap=emg_map, title=title,
-                side=side, stamp=stamp)
+                side=side, stamp=stamp, emgQuality=emg_q)
 
 
 def _tid(p):
@@ -443,7 +463,7 @@ async function tick() {
     try {
       const d = await (await fetch(`/data?trial=${encodeURIComponent(want)}&since=${want === shown ? stamp : 0}`)).json();
       if (!d.unchanged) {
-        const D = summaryData(d.files || {}, { mass: d.mass, emgMap: d.emgMap, measuredSide: d.side });
+        const D = summaryData(d.files || {}, { mass: d.mass, emgMap: d.emgMap, measuredSide: d.side, emgQuality: d.emgQuality });
         if (!D) wait(`${d.title || want}: no inverse kinematics yet -- the page fills in as the steps finish.`);
         else if (want !== shown || !page) { fr.srcdoc = summaryHtml(D, { title: d.title, side: d.side, plotly }); page = true; }
         else fr.contentWindow && fr.contentWindow.postMessage({ type: "bioscout-summary", D, title: d.title }, "*");

@@ -30,6 +30,8 @@ SETTINGS = {
                            "folder for every run log; empty: <project>/logs"),
     "contributions_jobs": (8, "BIOSCOUT_JCF_JOBS",
                            "parallel OpenSim JRA runs for the JRA contributions (at most CPUs - 1)"),
+    "contributions_engine": ("opensim", "BIOSCOUT_CONTRIB_ENGINE",
+                           "JRA contributions: opensim = one OpenSim JointReaction per muscle group (~4-5 min a trial) | pyosim = every group from one pure-Python pass (~2 s; wraps + Ligaments; total JCF within ~0.05 BW of OpenSim, group split differs for muscles that do not cross the joint)"),
     "ma_equilibrium":     (True, "BIOSCOUT_MA_EQUILIBRIUM",
                            "OpenSim muscle analysis solves fibre/tendon equilibrium (real fibre lengths/velocities; slower). false: moment arms + MTU lengths only are right"),
     "run_order":          ("stage", "BIOSCOUT_RUN_ORDER",
