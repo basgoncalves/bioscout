@@ -35,9 +35,9 @@ const GROUPS = [
 ];
 const groupOf = (m) => GROUPS.find(([, re]) => re.test(m.replace(/_[rl]$/, "")))[0];
 const JOINTS = [
-  { key: "hip", coord: "hip_flexion", jra: (s) => new RegExp(`^hip_${s}_on_femur_${s}_in_femur_${s}_f[xyz]$`), mk: ["ASI", "PSI", "SACR", "THI"] },
-  { key: "knee", coord: "knee_angle", jra: (s) => new RegExp(`^(tibial_plat_weld|walker_knee|knee)_${s}_on_.*_f[xyz]$|^Lerner_knee_${s}_on_.*_f[xyz]$`), mk: ["THI", "FC", "KNE", "TIB"] },
-  { key: "ankle", coord: "ankle_angle", jra: (s) => new RegExp(`^ankle_${s}_on_talus_${s}_in_talus_${s}_f[xyz]$`), mk: ["TIB", "MAL", "HEE", "MT", "TOE"] },
+  { key: "hip", coord: "hip_flexion", jra: (s) => new RegExp(`^hip_${s}_on_femur_${s}_in_femur_${s}_f[xyz]$`), mk: ["ASI", "PSI", "SACR", "PELV", "GTR", "THI"] },
+  { key: "knee", coord: "knee_angle", jra: (s) => new RegExp(`^(tibial_plat_weld|walker_knee|knee)_${s}_on_.*_f[xyz]$|^Lerner_knee_${s}_on_.*_f[xyz]$`), mk: ["THI", "FC", "KNE", "MCO", "LCO", "TIB", "TUTI", "SHANK"] },
+  { key: "ankle", coord: "ankle_angle", jra: (s) => new RegExp(`^ankle_${s}_on_talus_${s}_in_talus_${s}_f[xyz]$`), mk: ["TIB", "SHANK", "CAFI", "MAL", "MMA", "LMA", "HEE", "MT", "MET", "TOE"] },
 ];
 const interp = (tx, ty, t) => { const out = new Array(t.length); let k = 0;
   for (let i = 0; i < t.length; i++) { while (k < tx.length - 2 && tx[k + 1] < t[i]) k++; const a = tx[k], b = tx[k + 1] ?? a, f = b > a ? Math.min(1, Math.max(0, (t[i] - a) / (b - a))) : 0; out[i] = ty[k] + f * ((ty[k + 1] ?? ty[k]) - ty[k]); }
@@ -46,17 +46,149 @@ const r3 = (a) => a.map((v) => (Number.isFinite(v) ? +v.toFixed(3) : null));
 
 /** -> the data the page draws (both sides), or null without IK. */
 const MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle"];
-const MA_COORDS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle"];
-export const MA_COLORS = { hip_flexion: "#1f77b4", hip_adduction: "#2ca02c", hip_rotation: "#9467bd", knee_angle: "#d62728", ankle_angle: "#ff7f0e", subtalar_angle: "#8c564b" };
+const MA_COORDS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle"];
+export const MA_COLORS = { hip_flexion: "#1f77b4", hip_adduction: "#2ca02c", hip_rotation: "#9467bd", knee_angle: "#d62728", knee_adduction: "#e377c2", ankle_angle: "#ff7f0e", subtalar_angle: "#8c564b" };
 const KEY_MUSCLES = ["glmax1", "glmed1", "iliacus", "addlong", "recfem", "vaslat", "vasmed", "bflh", "semiten", "gasmed", "soleus", "tibant"];
+/** The model's bones as shaded triangles (painter's algorithm on the 2D canvas). Shared by the trial
+ *  page, the live page and the session page; written without template literals because the trial page
+ *  inlines this function's source. g = 2D context, pr = the caller's projection ([x, y, z] in ground ->
+ *  [sx, sy, depth], larger depth = nearer), B = {body: [x[], y[], z[]]}, Q = {body: [qw[], qx[], qy[], qz[]]},
+ *  M = {body: {v: [0.1 mm ...], f: [...]}} (plot/meshpack.py), i = frame. Returns false when nothing was drawn.
+ *  tint = [r, g, b] colours every bone (else right / left / centre shades); collect = an array that takes the
+ *  triangles instead of painting them (draw3dMulti: several models sorted together). */
+export function drawBones(g, pr, B, Q, M, i, tint, collect) {
+  if (!M || !Q || !B) return false;
+  var tris = [], Lx = 0.38, Ly = 0.82, Lz = 0.43;
+  for (var b in M) {
+    var m = M[b], Bp = B[b], q = Q[b]; if (!m || !Bp || !q || !m.v || !m.v.length) continue;
+    if (!m._v) { m._v = Float32Array.from(m.v, function (x) { return x * 1e-4; }); m._f = Uint32Array.from(m.f);
+      m._s = new Float32Array(m._v.length); m._w = new Float32Array(m._v.length); }
+    var w = q[0][i], x = q[1][i], y = q[2][i], z = q[3][i], n = Math.hypot(w, x, y, z) || 1; w /= n; x /= n; y /= n; z /= n;
+    var r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y - w * z), r02 = 2 * (x * z + w * y),
+        r10 = 2 * (x * y + w * z), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z - w * x),
+        r20 = 2 * (x * z - w * y), r21 = 2 * (y * z + w * x), r22 = 1 - 2 * (x * x + y * y);
+    var px = Bp[0][i], py = Bp[1][i], pz = Bp[2][i], V = m._v, S = m._s, W = m._w, k, nv = V.length / 3;
+    if (!isFinite(px + py + pz + w)) continue;
+    for (k = 0; k < nv; k++) {
+      var vx = V[3 * k], vy = V[3 * k + 1], vz = V[3 * k + 2];
+      var X = r00 * vx + r01 * vy + r02 * vz + px, Y = r10 * vx + r11 * vy + r12 * vz + py, Z = r20 * vx + r21 * vy + r22 * vz + pz;
+      W[3 * k] = X; W[3 * k + 1] = Y; W[3 * k + 2] = Z;
+      var s = pr([X, Y, Z]); S[3 * k] = s[0]; S[3 * k + 1] = s[1]; S[3 * k + 2] = s[2];
+    }
+    var end = b.slice(-2), col = tint || (end === "_r" ? [238, 212, 198] : end === "_l" ? [200, 214, 238] : [232, 226, 208]), F = m._f;
+    for (k = 0; k < F.length; k += 3) {
+      var a = 3 * F[k], c = 3 * F[k + 1], d = 3 * F[k + 2];
+      var ux = W[c] - W[a], uy = W[c + 1] - W[a + 1], uz = W[c + 2] - W[a + 2], tx = W[d] - W[a], ty = W[d + 1] - W[a + 1], tz = W[d + 2] - W[a + 2];
+      var nx = uy * tz - uz * ty, ny = uz * tx - ux * tz, nz = ux * ty - uy * tx, nl = Math.hypot(nx, ny, nz) || 1;
+      var sh = 0.32 + 0.68 * Math.abs(nx * Lx + ny * Ly + nz * Lz) / nl;
+      tris.push([(S[a + 2] + S[c + 2] + S[d + 2]) / 3, S[a], S[a + 1], S[c], S[c + 1], S[d], S[d + 1],
+                 "rgb(" + Math.round(col[0] * sh) + "," + Math.round(col[1] * sh) + "," + Math.round(col[2] * sh) + ")"]);
+    }
+  }
+  if (!tris.length) return false;
+  if (collect) { for (var c2 = 0; c2 < tris.length; c2++) collect.push(tris[c2]); return true; }   // the caller sorts and paints (several models)
+  tris.sort(function (p, q) { return p[0] - q[0]; });
+  g.lineWidth = 0.6; g.lineJoin = "round";
+  for (var j = 0; j < tris.length; j++) { var T = tris[j]; g.fillStyle = T[7]; g.strokeStyle = T[7];
+    g.beginPath(); g.moveTo(T[1], T[2]); g.lineTo(T[3], T[4]); g.lineTo(T[5], T[6]); g.closePath(); g.fill(); g.stroke(); }
+  return true;
+}
+
+/** Draw the model (body origins in ground) into a canvas: the session page's 3D view.
+ *  B = {body: [x[], y[], z[]]}, i = frame, o = {yaw, pitch, zoom, side, fg, grid, label}. */
+export function draw3d(c, B, i, o = {}) {
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if (!W || !H || !B) return;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const at = (b) => (B[b] ? [B[b][0][i], B[b][1][i], B[b][2][i]] : null), fg = o.fg || "#ddd", gr = o.grid || "#444";
+  const pel = at("pelvis") || [0, 1, 0], cx = pel[0], cz = pel[2], sc = Math.min(W, H) / 2.3 * (o.zoom || 1);
+  const yaw = o.yaw ?? -0.9, pit = o.pitch ?? 0.25, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+  const pr = (p) => { const x = p[0] - cx, y = p[1] - 0.85, z = p[2] - cz, X = cy * x + sy * z, Z = -sy * x + cy * z; return [W / 2 + X * sc, H / 2 - (cp * y - sp * Z) * sc, sp * y + cp * Z]; };
+  const line = (a, b, col, w) => { if (!a || !b) return; const p = pr(a), q = pr(b); g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); };
+  g.globalAlpha = 0.35; const gx = Math.round(cx), gz = Math.round(cz);
+  for (let u = -3; u <= 3; u += 0.5) { line([gx + u, 0, gz - 3], [gx + u, 0, gz + 3], gr, 1); line([gx - 3, 0, gz + u], [gx + 3, 0, gz + u], gr, 1); }
+  g.globalAlpha = 1;
+  // ground reaction force: an arrow from its point of application, 0.45 m per body weight (as on the trial page)
+  const grf = () => { for (const pl of o.grf || []) { const F = [pl.F[0][i], pl.F[1][i], pl.F[2][i]], P0 = [pl.P[0][i], pl.P[1][i] || 0, pl.P[2][i]]; if (!(F[1] > 20)) continue;
+    const bwN = (o.mass || 75) * 9.81, k = 0.45 / bwN, P1 = [P0[0] + F[0] * k, P0[1] + F[1] * k, P0[2] + F[2] * k]; line(P0, P1, "#2ca02c", 4);
+    const q = pr(P1); g.fillStyle = "#2ca02c"; g.beginPath(); g.arc(q[0], q[1], 5, 0, 7); g.fill(); g.font = "11px system-ui"; g.fillText((Math.hypot(F[0], F[1], F[2]) / bwN).toFixed(2) + " BW", q[0] + 8, q[1]); } };
+  if (o.meshes && o.Q && (drawBones(g, pr, B, o.Q, o.meshes, i) || o.bonesOnly)) { grf(); if (o.label) { g.fillStyle = fg; g.font = "12px system-ui"; g.fillText(o.label, 10, 18); } return; }
+  const tor = at("torso");
+  if (tor) { line(pel, tor, "#b9b4a8", 9); const top = [tor[0] + (tor[0] - pel[0]) * 3.2, tor[1] + 0.42, tor[2] + (tor[2] - pel[2]) * 3.2]; line(tor, top, "#b9b4a8", 9);
+    const h = pr([top[0], top[1] + 0.13, top[2]]); g.fillStyle = "#b9b4a8"; g.beginPath(); g.arc(h[0], h[1], 0.1 * sc, 0, 7); g.fill(); }
+  const chain = (sd) => ["pelvis", "femur_" + sd, "tibia_" + sd, "talus_" + sd, "calcn_" + sd, "toes_" + sd].filter((b) => B[b]);
+  const legs = ["r", "l"].sort((a, b) => (at("femur_" + a) ? pr(at("femur_" + a))[2] : 0) - (at("femur_" + b) ? pr(at("femur_" + b))[2] : 0));
+  for (const sd of legs) { const ch = chain(sd), col = sd === "r" ? "#c0392b" : "#2f7bd6";
+    for (let k = 1; k < ch.length; k++) line(at(ch[k - 1]), at(ch[k]), col, k < 3 ? 8 : 6);
+    for (const b of ch.slice(1)) { const p = pr(at(b)); g.fillStyle = fg; g.beginPath(); g.arc(p[0], p[1], 3.2, 0, 7); g.fill(); } }
+  grf();
+  if (o.label) { g.fillStyle = fg; g.font = "12px system-ui"; g.fillText(o.label, 10, 18); }
+}
+
+/** Several models in one view (the session page's highlighted runs): models = [{B, Q, meshes, color: "#rrggbb",
+ *  tint: [r, g, b], grf, mass, dz (lateral offset, m), bonesOnly, label}], i = frame, o as draw3d. */
+export function draw3dMulti(c, models, i, o = {}) {
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if (!W || !H || !models.length) return;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const fg = o.fg || "#ddd", gr = o.grid || "#444", B0 = models[0].B, pel0 = B0.pelvis ? [B0.pelvis[0][i], B0.pelvis[1][i], B0.pelvis[2][i]] : [0, 1, 0];
+  const mid = models.reduce((a, m) => a + (m.dz || 0), 0) / models.length, cx = pel0[0], cz = pel0[2] + mid, sc = Math.min(W, H) / 2.3 * (o.zoom || 1);
+  const yaw = o.yaw ?? -0.9, pit = o.pitch ?? 0.25, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+  const prAt = (dz) => (p) => { const x = p[0] - cx, y = p[1] - 0.85, z = p[2] + dz - cz, X = cy * x + sy * z, Z = -sy * x + cy * z; return [W / 2 + X * sc, H / 2 - (cp * y - sp * Z) * sc, sp * y + cp * Z]; };
+  const line = (pr, a, b, col, w) => { if (!a || !b) return; const p = pr(a), q = pr(b); g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); };
+  const pr0 = prAt(0); g.globalAlpha = 0.35; const gx = Math.round(cx), gz = Math.round(cz);
+  for (let u = -3; u <= 3; u += 0.5) { line(pr0, [gx + u, 0, gz - 3], [gx + u, 0, gz + 3], gr, 1); line(pr0, [gx - 3, 0, gz + u], [gx + 3, 0, gz + u], gr, 1); }
+  g.globalAlpha = 1;
+  const tris = [], sticks = [];
+  for (const m of models) { const pr = prAt(m.dz || 0);
+    if (!(m.meshes && m.Q && (drawBones(g, pr, m.B, m.Q, m.meshes, i, m.tint, tris) || m.bonesOnly))) sticks.push([m, pr]); }
+  tris.sort((p, q) => p[0] - q[0]); g.lineWidth = 0.6; g.lineJoin = "round";
+  for (const T of tris) { g.fillStyle = T[7]; g.strokeStyle = T[7]; g.beginPath(); g.moveTo(T[1], T[2]); g.lineTo(T[3], T[4]); g.lineTo(T[5], T[6]); g.closePath(); g.fill(); g.stroke(); }
+  for (const [m, pr] of sticks) { const at = (b) => (m.B[b] ? [m.B[b][0][i], m.B[b][1][i], m.B[b][2][i]] : null);     // no meshes: a stick figure in the model's colour
+    for (const sd of ["r", "l"]) { const ch = ["pelvis", "femur_" + sd, "tibia_" + sd, "talus_" + sd, "calcn_" + sd, "toes_" + sd].filter((b) => m.B[b]);
+      for (let k = 1; k < ch.length; k++) line(pr, at(ch[k - 1]), at(ch[k]), m.color || fg, k < 3 ? 7 : 5); }
+    if (at("torso")) line(pr, at("pelvis"), at("torso"), m.color || fg, 7); }
+  models.forEach((m, k) => { const pr = prAt(m.dz || 0), col = m.color || "#2ca02c";
+    for (const pl of m.grf || []) { const F = [pl.F[0][i], pl.F[1][i], pl.F[2][i]], P0 = [pl.P[0][i], pl.P[1][i] || 0, pl.P[2][i]]; if (!(F[1] > 20)) continue;
+      const bwN = (m.mass || 75) * 9.81, kk = 0.45 / bwN, P1 = [P0[0] + F[0] * kk, P0[1] + F[1] * kk, P0[2] + F[2] * kk]; line(pr, P0, P1, col, 4);
+      const q = pr(P1); g.fillStyle = col; g.beginPath(); g.arc(q[0], q[1], 5, 0, 7); g.fill(); g.font = "11px system-ui"; g.fillText((Math.hypot(F[0], F[1], F[2]) / bwN).toFixed(2) + " BW", q[0] + 8, q[1]); }
+    if (m.label) { g.fillStyle = col; g.fillRect(10, 9 + 17 * k, 11, 11); g.fillStyle = fg; g.font = "12px system-ui"; g.fillText(m.label, 27, 19 + 17 * k); } });
+}
+
+let D_FLIP = null;
 export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "", emgQuality = {} } = {}) {
-  const S = (n) => (files[n] ? readSto(files[n]) : null);
+  const S0 = (n) => (files[n] ? readSto(files[n]) : null);
+  // ONE knee sign convention on every page (2026-12-01): extension positive -- knee angle (flexion < 0),
+  // knee moment (extensor > 0) and knee moment arms (vasti / rectus femoris > 0), as in GPK / Lernagopal.
+  // Models with flexion-positive knees (Rajagopal, Catelli, Hagen, ...) have every knee_angle quantity
+  // negated here, per side: detected from the quadriceps' knee moment arm, else from the IK angle (a
+  // walking trial is mostly flexion).
+  const KNEE = /(^|\|)knee_angle_([rl])(_moment|_force|_reserve)?(\||$)/, flip = { r: false, l: false };
+  for (const s of ["r", "l"]) {
+    const A = S0(`_MuscleAnalysis_MomentArm_knee_angle_${s}.sto`), q = ["vaslat", "vasint", "vasmed", "recfem", "vas_lat", "vas_int", "vas_med", "rect_fem"]
+      .map((m) => A && (A.col(`${m}_${s}`) || A.col(m))).filter(Boolean);
+    if (q.length) { const v = q.flat().filter(Number.isFinite); flip[s] = v.reduce((a, b) => a + b, 0) / (v.length || 1) < 0; continue; }
+    const I = S0("joint_angles.mot") || S0("ik.mot"), k = I && I.col(`knee_angle_${s}`);
+    if (k) flip[s] = k.reduce((a, b) => a + b, 0) / k.length > 0;
+  }
+  const neg = (d, test) => {                // negate the columns `test` picks, in place of the reader's col()
+    if (!d) return d; const c0 = d.col, memo = new Map();
+    d.col = (n) => { if (!test(n)) return c0(n); if (!memo.has(n)) { const v = c0(n); memo.set(n, v && v.map((x) => -x)); } return memo.get(n); };
+    return d;
+  };
+  const S = (n) => {
+    const d = S0(n); if (!d || (!flip.r && !flip.l)) return d;
+    const ma = n.match(/^_MuscleAnalysis_(MomentArm|Moment)_knee_angle_([rl])\.sto$/);
+    if (ma) return flip[ma[2]] ? neg(d, (c) => c !== "time") : d;      // every muscle's knee moment arm / moment
+    return neg(d, (c) => { const m = c.match(KNEE); return !!(m && flip[m[2]]); });   // IK angle, ID moment, solver moments
+  };
+  D_FLIP = flip;
   const ik = S("joint_angles.mot") || S("ik.mot"); if (!ik) return null;
   const id = S("inverse_dynamics.sto"), grf = S("grf.mot"), err = S("ik_marker_errors_all.sto");
   // the analysed window: inverse kinematics may carry a margin either side of what inverse dynamics kept
   const tk = ik.t, inWin = id && id.t.length > 2 ? (x) => x >= id.t[0] - 1e-9 && x <= id.t[id.t.length - 1] + 1e-9 : () => true;
   const t = tk.filter(inWin).length > 2 ? tk.filter(inWin) : tk, t0 = t[0], t1 = t[t.length - 1], bw = mass ? mass * 9.81 : 0;
-  const D = { t: r3(t), mass, sides: {}, methods: {} };
+  const D = { t: r3(t), mass, sides: {}, methods: {}, kneeFlipped: D_FLIP };
   // every IK coordinate (deg, or m for translations), for the session page's joint kinematics tick boxes
   D.kin = Object.fromEntries(ik.cols.filter((c) => c !== "time").map((c) => [c, r3(interp(tk, ik.col(c), t))]));
   if (grf) {
@@ -79,6 +211,11 @@ export function summaryData(files, { mass = 0, emgMap = {}, measuredSide = "", e
   if (bp) {                                                      // body origins in ground, for the 3D view
     const names = [...new Set(bp.cols.filter((c) => /_x$/.test(c)).map((c) => c.slice(0, -2)))].filter((b) => bp.col(b + "_y") && bp.col(b + "_z"));
     D.bodies = Object.fromEntries(names.map((b) => [b, ["x", "y", "z"].map((a) => r3(interp(bp.t, bp.col(`${b}_${a}`), t)))]));
+    // body orientations (quaternions, written at IK) + the model's bone meshes: the 3D view draws the bones
+    const bq = S0("body_orientations.sto");
+    if (bq) { const Q = Object.fromEntries(names.filter((b) => bq.col(b + "_qw")).map((b) => [b, ["qw", "qx", "qy", "qz"].map((a) => interp(bq.t, bq.col(`${b}_${a}`), t).map((v) => +v.toFixed(4)))]));
+      if (Object.keys(Q).length) D.bodyQ = Q; }
+    if (D.bodyQ && files["model_meshes.json"]) { try { D.meshes = JSON.parse(files["model_meshes.json"]); } catch (e) { /* stick figure */ } }
   }
   if (grf) {
     D.grf3 = grf.cols.filter((c) => /_vy$/.test(c) && !/moment/.test(c)).map((c) => { const k = c.slice(0, -3), pk = k.replace(/_v?$/, "").replace(/force/, "force") ;
@@ -268,6 +405,9 @@ details.sec>summary h2{display:inline}details.sec>summary:before{content:"▾ ";
 details.sec>summary{margin:22px 0 4px}details.sec h2{margin:0}
 .small .p{height:220px}
 #v3d{position:fixed;left:0;right:0;bottom:0;top:0;z-index:9;background:var(--bg);display:none;flex-direction:column}
+#v3d.inline{position:relative;z-index:auto;height:min(92vh,1100px);margin:0 12px 10px;border:1px solid var(--line);border-radius:8px}#v3d.inline .bar #v3close{display:none}#v3d:not(.inline) #v3full{display:none}#v3d .scene{flex:1!important}#v3d .side{flex:1!important}.v3leg{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--fg)}
+.v3leg span{display:inline-flex;align-items:center;gap:5px}.v3leg i{display:inline-block;width:14px;height:3px}
+#v3d .scene #grf{height:190px!important;flex:none;border-top:1px solid var(--line)}
 #v3d .bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 #v3d .main{flex:1;display:flex;min-height:0}#v3d .scene{flex:1.25;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 #v3d canvas{flex:1;width:100%;min-height:0;cursor:grab;touch-action:none}#v3d .ctl{display:flex;gap:8px;align-items:center;padding:6px 10px;border-top:1px solid var(--line)}
@@ -285,15 +425,16 @@ details.sec>summary{margin:22px 0 4px}details.sec h2{margin:0}
 <div class="grp"><button id="v3open" title="the model in 3D with the plots beside it">3D view</button></div>
 <div class="grp"><span class="sub">side</span><button data-side="r">Right</button><button data-side="l">Left</button></div>
 <span class="sub" id="info"></span></header>
-<div id="v3d"><div class="bar"><b id="v3title">3D view</b><span class="sub">drag to rotate · scroll to zoom · the plots on the right follow the frame</span><span style="flex:1"></span><button id="v3close">✕ Close 3D</button></div>
+<div id="v3d"><div class="bar"><b id="v3title">3D view</b><span class="sub">drag to rotate · scroll to zoom · the plots on the right follow the frame</span><span style="flex:1"></span><button id="v3close">✕ back to the page</button></div>
   <div class="main"><div class="scene"><canvas id="v3c"></canvas>
     <div class="ctl"><button id="v3play">▶</button><input type="range" id="v3fr" min="0" value="0"><span class="sub" id="v3t" style="width:70px;text-align:right"></span>
       <select id="v3speed"><option value="0.1">0.1x</option><option value="0.25" selected>0.25x</option><option value="0.5">0.5x</option><option value="1">1x</option></select>
       <label class="tick sub"><input type="checkbox" id="v3grf" checked>GRF</label><label class="tick sub"><input type="checkbox" id="v3trail">trail</label></div></div>
-    <div class="side"><div class="tabs" id="v3tabs"></div><div class="tabc" id="v3tabc"></div></div></div></div>
+    <div class="side"><div class="tabs" id="v3tabs"></div><div class="tabs" id="v3kq" style="display:none"></div><div class="tabc" id="v3tabc"></div><div class="v3leg" id="v3leg"></div></div></div></div>
 <div id="pop"><button class="x" onclick="document.getElementById('pop').style.display='none'">✕</button><div id="popPlot"></div></div>
 <div id="err">Plotly could not be loaded (it comes from cdnjs.cloudflare.com): open this page with an internet connection.</div>
 <main>
+<details class="sec" open id="v3sec"><summary><h2>0 · Model <span class="sub">(3D, left: drag to rotate, scroll to zoom · right: angle | contact force per joint, hip -> knee -> ankle; hover a plot to move the model)</span></h2></summary><div id="v3home"></div></details>
 <details class="sec" open><summary><h2>1 · Ground reaction force</h2></summary>
 <div class="row"><div class="p" id="grf" style="height:240px"></div></div></details>
 <details class="sec" open><summary><h2>2 · Joint kinematics <span class="sub">(marker RMSE = inverse-kinematics error of the markers around each joint)</span></h2></summary>
@@ -311,7 +452,7 @@ details.sec>summary{margin:22px 0 4px}details.sec h2{margin:0}
 </main>
 <script>
 let D = ${json};
-const MA_COLORS = {"hip_flexion":"#1f77b4","hip_adduction":"#2ca02c","hip_rotation":"#9467bd","knee_angle":"#d62728","ankle_angle":"#ff7f0e","subtalar_angle":"#8c564b"};
+const MA_COLORS = {"hip_flexion":"#1f77b4","hip_adduction":"#2ca02c","hip_rotation":"#9467bd","knee_angle":"#d62728","knee_adduction":"#e377c2","ankle_angle":"#ff7f0e","subtalar_angle":"#8c564b"};
 const LIGC = ["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#17becf","#bcbd22","#7f7f7f"];
 const GC = {"Intersegmental":"#b5a07a","Adductors":"#2bb5c4","Gluteus_maximus":"#a464b0","Gluteus_med+min":"#5b8db8","Hamstrings":"#6b2f6e","Iliopsoas":"#e0703a","Rectus_femoris":"#2e6b44","Gastrocnemius":"#a51f24","Soleus":"#e8899a","Triceps_surae":"#7a1418","Vasti":"#6abf6a","Tibialis_anterior":"#e8c547","Other_muscles":"#c8c8c8","Reserve_actuators":"#4a4a4a","Ligaments":"#00897b"};
 const ORDER = Object.keys(GC);
@@ -480,7 +621,8 @@ function draw() {
   }
 }
 // ---------------- 3D view: the skeleton (body origins) + ground reaction vectors, the plots in tabs beside it
-const V = { open: false, fr: 0, yaw: -0.9, pitch: 0.25, zoom: 1, play: false, tab: "Kinematics", last: 0 };
+${drawBones.toString().replace(/^export /, "")}
+const V = { open: false, fr: 0, yaw: -0.9, pitch: 0.25, zoom: 1, play: false, tab: "Kinematics", last: 0, kq: null };
 const CHAIN = (sd) => ["pelvis", "femur_" + sd, "tibia_" + sd, "talus_" + sd, "calcn_" + sd, "toes_" + sd];
 function v3draw() {
   const c = document.getElementById("v3c"); if (!V.open || !D.bodies) return;
@@ -499,6 +641,7 @@ function v3draw() {
   if (document.getElementById("v3trail").checked) for (const [b, col] of [["calcn_r", "#c0392b"], ["calcn_l", "#2f7bd6"], ["pelvis", FG]]) {
     if (!B[b]) continue; g.globalAlpha = 0.5; g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath();
     for (let k = 0; k < D.t.length; k++) { const p = pr(at(b, k)); k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); } g.stroke(); g.globalAlpha = 1; }
+  if (!(D.meshes && D.bodyQ && drawBones(g, pr, B, D.bodyQ, D.meshes, i))) {      // the bones, else the stick figure
   const tor = at("torso");
   if (tor) { line(pel, tor, "#b9b4a8", 9); const top = [tor[0] + (tor[0] - pel[0]) * 3.2, tor[1] + 0.42, tor[2] + (tor[2] - pel[2]) * 3.2]; line(tor, top, "#b9b4a8", 9);
     const h = pr([top[0], top[1] + 0.13, top[2]]); g.fillStyle = "#b9b4a8"; g.beginPath(); g.arc(h[0], h[1], 0.1 * sc, 0, 7); g.fill(); }
@@ -508,6 +651,7 @@ function v3draw() {
     for (let k = 1; k < ch.length; k++) line(at(ch[k - 1]), at(ch[k]), col, k < 3 ? 8 : 6);
     for (const b of ch.slice(1)) { const p = pr(at(b)); g.fillStyle = FG; g.beginPath(); g.arc(p[0], p[1], 3.2, 0, 7); g.fill(); }
     if (sd === st.side) { const p = pr(at(ch[1])); g.fillStyle = col; g.font = "11px system-ui"; g.fillText(sd === "r" ? "right" : "left", p[0] + 10, p[1]); } }
+  }
   if (document.getElementById("v3grf").checked) for (const pl of D.grf3 || []) {
     const F = [pl.F[0][i], pl.F[1][i], pl.F[2][i]], P0 = [pl.P[0][i], pl.P[1][i] || 0, pl.P[2][i]]; if (!(F[1] > 20)) continue;
     const k = 0.45 / ((D.mass || 75) * 9.81), P1 = [P0[0] + F[0] * k, P0[1] + F[1] * k, P0[2] + F[2] * k]; line(P0, P1, "#2ca02c", 4);
@@ -516,7 +660,8 @@ function v3draw() {
   cursor(D.t[i]);
 }
 const TABS = {
-  Kinematics: () => [["Joint angles (deg)", ["hip", "knee", "ankle"].map((j, k) => ({ x: D.t, y: D.sides[st.side].joints[j].angle || [], name: j, mode: "lines" })), "deg"]],
+  Kinematics: () => kinCoords().filter((q) => V.kq.has(q)).map((q) => [q.replace(/_/g, " "), [{ x: D.t, y: D.kin[q], name: q, mode: "lines", line: { color: FG, width: 2 } }],
+    /^pelvis_t[xyz]$/.test(q) ? "m" : "deg"]),
   Moments: () => [["Inverse-dynamics moments", ["hip", "knee", "ankle"].map((j) => ({ x: D.t, y: D.sides[st.side].joints[j].idMoment || [], name: j, mode: "lines" })), U.m],
     ...(D.res ? [["Pelvis residual forces", D.res.F.map((r) => ({ x: D.res.t, y: r.y, name: r.name, mode: "lines" })), D.mass ? "% BW" : "N"]] : [])],
   Muscles: () => { const ms = methods(), mus = D.sides[st.side].muscles || []; return ms.flatMap((k) => [
@@ -524,15 +669,37 @@ const TABS = {
     [D.methods[k].label + ": muscle force", mus.filter((m) => m.force && m.force[k]).map((m) => ({ x: D.t, y: m.force[k], name: m.name, mode: "lines" })), "N"]]); },
   "Contact forces": () => ["hip", "knee", "ankle"].map((j) => [j + " contact force", methods().filter((k) => (D.sides[st.side].joints[j].m[k] || {}).jcf).map((k) => ({ x: D.t, y: D.sides[st.side].joints[j].m[k].jcf, name: D.methods[k].label, mode: "lines", line: { color: MC[k] } })), U.f]),
 };
+// every IK coordinate of the picked side (and the unsided ones), proximal -> distal
+const KORDER = ["pelvis", "lumbar", "hip", "knee", "ankle", "subtalar", "mtp", "arm", "elbow", "pro", "wrist"];
+function kinCoords() {
+  const o = st.side === "r" ? "_l" : "_r", rank = (q) => { const i = KORDER.findIndex((p) => q.startsWith(p)); return i < 0 ? 99 : i; };
+  return Object.keys(D.kin || {}).filter((q) => !q.endsWith(o)).sort((a, b) => rank(a) - rank(b));
+}
+const PAL = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+             "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5"];
 function v3tabs() {
   if (!V.open) return;
   document.getElementById("v3fr").max = D.t.length - 1; V.fr = Math.min(V.fr, D.t.length - 1);
   const tb = document.getElementById("v3tabs"); tb.innerHTML = Object.keys(TABS).map((k) => \`<button data-tab="\${k}" class="\${k === V.tab ? "on" : ""}">\${k}</button>\`).join("");
   tb.querySelectorAll("button").forEach((b) => { b.onclick = () => { V.tab = b.dataset.tab; v3tabs(); }; });
   const c = document.getElementById("v3tabc"); [...c.children].forEach((d) => { try { Plotly.purge(d); } catch {} }); c.innerHTML = "";
-  TABS[V.tab]().forEach(([title, tr, unit], k) => { const d = document.createElement("div"); d.className = "p"; d.id = "v3p" + k; c.appendChild(d);
-    Plotly.react(d, tr, lay(title, unit, { margin: { l: 48, r: 8, t: 30, b: 34 }, legend: { orientation: "h", y: -0.2, font: { size: 9 } } }), { responsive: true, displaylogo: false });
+  // Kinematics: tick boxes for every coordinate, one subplot each
+  const kb = document.getElementById("v3kq");
+  if (!V.kq) V.kq = new Set(["hip_flexion", "knee_angle", "ankle_angle"].map((q) => q + "_" + st.side).filter((q) => D.kin && D.kin[q]));
+  if (V.tab === "Kinematics") {
+    kb.style.display = "flex";
+    kb.innerHTML = kinCoords().map((q) => \`<label class="tick sub"><input type="checkbox" value="\${q}" \${V.kq.has(q) ? "checked" : ""}>\${q.replace(/_[rl]$/, "").replace(/_/g, " ")}</label>\`).join("");
+    kb.querySelectorAll("input").forEach((x) => { x.onchange = () => { x.checked ? V.kq.add(x.value) : V.kq.delete(x.value); v3tabs(); }; });
+  } else kb.style.display = "none";
+  // ONE legend for the whole panel, under the plots: every trace name once, one colour per name
+  const plots = TABS[V.tab](), col = {}, single = plots.every(([, tr]) => tr.length <= 1);
+  for (const [, tr] of plots) for (const x of tr) if (!(x.name in col)) col[x.name] = (x.line && x.line.color) || PAL[Object.keys(col).length % PAL.length];
+  plots.forEach(([title, tr, unit], k) => { const d = document.createElement("div"); d.className = "p"; d.id = "v3p" + k; c.appendChild(d);
+    tr = tr.map((x) => ({ ...x, line: { ...(x.line || {}), color: col[x.name] }, showlegend: false }));
+    Plotly.react(d, tr, lay(title, unit, { margin: { l: 48, r: 8, t: 30, b: 30 }, showlegend: false }), { responsive: true, displaylogo: false });
     d.on("plotly_click", (e) => { const x = e.points[0].x; let j = 0; while (j < D.t.length - 1 && D.t[j] < x) j++; V.fr = j; v3draw(); }); });
+  const lg = document.getElementById("v3leg");
+  lg.innerHTML = single ? "" : Object.entries(col).map(([n, cc]) => \`<span><i style="background:\${cc}"></i>\${n}</span>\`).join("");
   v3draw();
 }
 function v3loop(now) {
@@ -543,14 +710,24 @@ function v3loop(now) {
 }
 function v3init() {
   const el = document.getElementById("v3d"), c = document.getElementById("v3c"), fr = document.getElementById("v3fr");
-  document.getElementById("v3open").onclick = () => { if (!D.bodies) { alert("No body positions in this trial yet (they are written by inverse dynamics)."); return; }
-    V.open = true; el.style.display = "flex"; fr.max = D.t.length - 1; document.getElementById("v3title").textContent = "3D view · " + document.querySelector("h1").textContent; v3tabs(); };
-  document.getElementById("v3close").onclick = () => { V.open = false; V.play = false; el.style.display = "none"; cursor(null); };
+  // embedded in section 0 (2026-12-01); the 3D view button / ⤢ go full screen, ✕ comes back
+  const home = document.getElementById("v3home"), sec = document.getElementById("v3sec");
+  const inline = () => { el.classList.add("inline"); home.appendChild(el); el.style.display = "flex"; V.open = true;
+    fr.max = D.t.length - 1; document.getElementById("v3title").textContent = "3D · " + document.querySelector("h1").textContent; v3tabs(); };
+  const full = () => { el.classList.remove("inline"); document.body.appendChild(el); el.style.display = "flex"; V.open = true; v3tabs(); };
+  if (D.bodies) inline(); else { sec.style.display = "none"; }
+  document.getElementById("v3open").onclick = () => { if (!D.bodies) { alert("No body positions in this trial yet (external_biomechanics/body_positions.sto, written by inverse kinematics: rerun exbiomec)."); return; }
+    sec.open = true; sec.scrollIntoView({ behavior: "smooth" }); };
+  // the GRF plot sits under the model (its section 1 goes away)
+  const g = document.getElementById("grf"), s1 = g && g.closest("details");
+  if (D.bodies && g) { el.querySelector(".scene").appendChild(g); if (s1) s1.style.display = "none"; }
+  sec.addEventListener("toggle", () => { if (sec.open && D.bodies) setTimeout(v3tabs, 0); });
+  document.getElementById("v3close").onclick = () => { V.play = false; inline(); cursor(null); };
   fr.oninput = () => { V.fr = +fr.value; v3draw(); };
   document.getElementById("v3play").onclick = (e) => { V.play = !V.play; e.target.textContent = V.play ? "⏸" : "▶"; if (V.play) requestAnimationFrame(v3loop); };
   for (const id of ["v3grf", "v3trail"]) document.getElementById(id).onchange = v3draw;
   let drag = null;
-  c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); });
+  c.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); });   // left button only: right-click stays the browser's menu
   c.addEventListener("pointermove", (e) => { if (!drag) return; V.yaw += (e.clientX - drag[0]) * 0.01; V.pitch = Math.max(-1.5, Math.min(1.5, V.pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; v3draw(); });
   c.addEventListener("pointerup", () => { drag = null; });
   c.addEventListener("wheel", (e) => { e.preventDefault(); V.zoom = Math.max(0.3, Math.min(6, V.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); v3draw(); }, { passive: false });

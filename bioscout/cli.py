@@ -75,9 +75,10 @@ NESTED = {
 
 _EPILOG = """\
 examples:
-  bioscout simulate so simulations/023/pre --replace
-  bioscout simulate rra simulations/023/pre --iteration gpk --trial Gehen_01
-  bioscout simulate forward simulations/023/pre --iteration gpk --trial Gehen_01
+  bioscout simulate simulations/023/pre                        (scale if missing, IK/ID, MA, SO)
+  bioscout simulate simulations/023/pre so --replace
+  bioscout simulate simulations/023/pre rra --iteration gpk --trial Gehen_01
+  bioscout simulate simulations/023/pre forward --iteration gpk --trial Gehen_01
   bioscout model check models --strict
   bioscout session new simulations/022/pre
   bioscout plot --list
@@ -235,80 +236,12 @@ def build_parser() -> argparse.ArgumentParser:
     mt.add_argument("path", nargs="?", metavar="PROJECT_PATH")
 
     # -- simulate -------------------------------------------------------------- #
-    # Only the stage groupings that actually exist as separate switches today
-    # (Iteration.run() in utils/session.py): IK and ID are one atomic stage
-    # there (`do_exbiomec`), and JRA is produced as part of the SO or CEINMS
-    # stage, not on its own -- so there's no honest standalone `ik`/`id`/`jra`
-    # yet. Splitting those apart is real surgery on code with hard-won
-    # production history behind it (see docs/RESTRUCTURE_PLAN.md), left for
-    # a later, separately-reviewed step rather than guessed at here.
-    sm = sub.add_parser(
-        "simulate", help="run an OpenSim/CEINMS stage on one session's model(s)",
-        description="Runs a stage of Iteration.run() directly against an "
-                    "existing session (needs session.yaml -- see `session new`). "
-                    "Model creation/scaling lives under `model`, not here.")
-    sms = sm.add_subparsers(dest="action", metavar="ACTION")
-
-    def _simulate_action(name, help_text):
-        act = sms.add_parser(name, help=help_text)
-        act.add_argument("path", metavar="SESSION_PATH")
-        act.add_argument("--iteration", metavar="A,B",
-                         help="which model arm(s), comma-separated "
-                              "(default: every one on disk)")
-        act.add_argument("--trial", metavar="NAME",
-                         help="restrict to these trials (comma-separated; "
-                              "default: session.yaml's own trial list)")
-        act.add_argument("--replace", action="store_true",
-                         help="recompute outputs that already exist")
-        return act
-
-    _simulate_action("scale", "build each iteration's scaled model from session.yaml "
-                              "(only missing ones unless --replace)")
-    _simulate_action("emg", "session-wide EMG normalisation -> emg_filtered[_normalised].mot "
-                            "(no c3d export; runs once per session)")
-    _simulate_action("exbiomec", "inverse kinematics -> inverse dynamics")
-    _simulate_action("ma", "muscle analysis")
-    _simulate_action("so", "static optimisation -> muscle moments -> joint reaction")
-    _simulate_action("rra", "residual reduction algorithm (RRATool) -> <trial>/residual_reduction/ "
-                            "(diagnostic: adjusted kinematics, residuals, COM-adjusted model)")
-    _simulate_action("cmc", "computed muscle control (CMCTool) -> JRA on the CMC forces "
-                            "-> <trial>/joint_contact_forces/jra_cmc.sto (+ SO comparison, "
-                            "contributions), like SO; no open-loop replay").add_argument(
-        "--duration", type=float, metavar="S",
-        help="simulate only the first S seconds of the trial window (quick test, e.g. 0.1)")
-    _simulate_action("forward", "forward simulation: CMC tracking -> open-loop ForwardTool "
-                                "replay + JRA on CMC forces -> <trial>/forward_simulation/ "
-                                "(uses the RRA result when present)")
-    _mew_p = _simulate_action("mew", "mew (Python muscle solver) -> joint reaction, into <trial>/muscle_forces/mew/")
-    _mew_p.add_argument("--titin", action="store_true",
-        help="activation-dependent titin (WLC, Tiessen et al. 2026)")
-    _mew_p.add_argument("--jcf-weight", type=float, default=None, metavar="Z",
-        help="also minimise per-joint crossing muscle force in BW (try 1)")
-    _mew_p.add_argument("--tier", type=int, default=None, choices=[0, 1, 2, 3],
-        help="pin mew's tier: 1 = static optimisation (no EMG), 2 = EMG-informed, 3 = calibrated")
-    _mew_p.add_argument("--smoothing", type=float, default=None, metavar="W",
-        help="mew's temporal smoothing weight (0 = every frame on its own, as OpenSim's SO)")
-    _mew_p.add_argument("--no-passive", action="store_true",
-        help="leave out the passive fibre force, as OpenSim's SO reports it (with --tier 1: mew run like SO)")
-    _mew_p.add_argument("--max-reserve", type=float, default=None, metavar="NM",
-        help="cap mew's reserve (unmade moment) per coordinate at +-NM N m, e.g. 1: the muscles must make the rest")
-    _mew_p.add_argument("--emg-weight", type=float, default=None, metavar="G",
-        help="EMG-tracking weight (gamma; tier 2 default 30, 0 = ignore EMG); needs --tier 2")
-    _mew_p.add_argument("--out-name", default=None, metavar="NAME",
-        help="write to <trial>/muscle_forces/mew_NAME/ (keeps variants side by side)")
-    _simulate_action("febio", "FEBio knee contact (TKA insert pressure / stress / strain) at "
-                              "stance instants -> <trial>/febio/ (session.yaml febio: block)").add_argument(
-        "--instants", metavar="A,B",
-        help="only these instants (heel_strike,peak1,midstance,peak2,toe_off); default all")
-    sms.choices["febio"].add_argument("--bones", action="store_true",
-        help="elastic femur/tibia segments + CoCr/Ti/UHMWPE implant (bone loading) -> <trial>/febio_bone/")
-    _simulate_action("figures", "per-trial QC figures: grf_events.png, emg_processing.png")
-    _simulate_action("ceinms", "calibrate + execute CEINMS -> joint reaction").add_argument(
-        "--calibrate", action="store_true",
-        help="(re)calibrate first; default: calibrate only when the iteration "
-             "has no ceinms_calibration/subjectCalibrated.xml yet")
-    sms.add_parser("moco", help="OpenSim Moco muscle redundancy (effort + EMG + JCF terms): "
-                                "`simulate moco check`, `simulate moco run TRIAL`")
+    # One form only (2026-12-01): `simulate SESSION [STAGE ...] [options]`. It has its own
+    # parser (_simulate_parser) because stages and options may be mixed in any order, which
+    # a sub-parser tree cannot read; route() hands it the whole tail. Listed here for `-h`.
+    sub.add_parser("simulate", add_help=False,
+                   help="run the pipeline, or the stages you name, on a session: "
+                        "`simulate SESSION [STAGE ...] [--iteration A,B] [--trial T]`")
 
     # -- session ------------------------------------------------------------- #
     s = sub.add_parser("session",
@@ -538,6 +471,15 @@ def build_parser() -> argparse.ArgumentParser:
                          help="<session>/summary.html: every iteration x trial on one page "
                               "(overlay / mean +/- SD / difference)")
     pss.add_argument("session_summary_args", nargs=_ap.REMAINDER)
+
+    pps = pls.add_parser("project_summary", add_help=False,
+                         help="<project>/summary_project.html: every session, best iteration per trial")
+    pps.add_argument("project_summary_args", nargs=_ap.REMAINDER)
+
+    pss2 = pls.add_parser("session_summary_v2", add_help=False,
+                          help="<session>/summary_v2.html: the session summary built faster "
+                               "(same page; -j N processes, --no-cache)")
+    pss2.add_argument("session_summary_v2_args", nargs=_ap.REMAINDER)
 
     pf = pls.add_parser("figures", help="draw catalogue figures by key (the default)")
     pf.add_argument("keys", nargs="*", metavar="KEY",
@@ -939,124 +881,148 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
                 argv += [name, val]
         return _figures(argv) or 0
 
-    if v == "simulate":
-        # Direct dispatch straight to Iteration.run() via the Session it
-        # belongs to -- no legacy flag translation exists for this (there is
-        # no old flat-flag equivalent of a single simulate stage). Session()
-        # raises a clear FileNotFoundError when session.yaml is missing rather
-        # than silently doing nothing, which is exactly what a run command
-        # should do on a bad path.
-        from bioscout.session.recording import Session
-        try:
-            s = Session(ns.path)
-        except FileNotFoundError as e:
-            print(f"[simulate] {e}", file=sys.stderr)
-            return 1
-        iterations = ([i.strip() for i in ns.iteration.split(",") if i.strip()]
-                      if ns.iteration else None)
-        trials = [t.strip() for t in ns.trial.split(",")] if ns.trial else None
-        if iterations:
-            _known = set(s.iterations) | set((s._cfg.get("iterations") or {}))
-            _bad = [i for i in iterations if i not in _known]
-            if _bad:
-                print(f"[simulate {a}] no iteration(s) {_bad} in {ns.path} -- have "
-                      f"{', '.join(sorted(_known))}", file=sys.stderr)
-                return 1
-        # -- stages that are not Iteration.run() flags -------------------------
-        if a == "scale":
-            bad = 0
-            for it in (iterations or s.iterations):
-                try:
-                    _itr = s.iteration(it)
-                    _tgt = getattr(_itr, "model_scaled", None)
-                    _kept = bool(_tgt) and os.path.exists(_tgt) and not ns.replace
-                    _out = _itr.scale_model(replace=bool(ns.replace))
-                    # the skip verdict is logged inside scale_model's step log; say it here too
-                    print(f"[simulate scale] {it}: " + (f"kept existing {_out or _tgt} (--replace rebuilds)"
-                                                       if _kept else f"ok -> {_out or _tgt}"))
-                except Exception as e:                           # noqa: BLE001
-                    bad += 1
-                    print(f"[simulate scale] {it}: FAILED -- {type(e).__name__}: {e}",
-                          file=sys.stderr)
-            return 1 if bad else 0
-        if a == "emg":
-            # session-wide: the [0, 1] reference spans every trial of the session,
-            # so it is one call whatever --iteration/--trial say
-            it = (iterations or s.iterations)[0]
-            s.iteration(it).run_emg_normalise(replace=bool(ns.replace))
-            print(f"[simulate emg] {s.name}: normalised across all trials")
-            return 0
-        if a == "febio":
-            from bioscout.simulate.febio.stage import run as _febio
-            return _febio(s, iterations=iterations, trials=trials, replace=bool(ns.replace),
-                          instants=[x.strip() for x in ns.instants.split(",")] if ns.instants else None,
-                          bones=bool(getattr(ns, "bones", False)))
-        if a == "figures":
-            made, failed = 0, []
-            for it in (iterations or s.iterations)[:1]:      # inputs are per trial, not per model
-                itr = s.iteration(it)
-                for name in (trials or [t for t, m in (s._cfg.get("trials") or {}).items()
-                                        if str((m or {}).get("type", "")).lower() != "static"]):
-                    tr = itr.trial(name)
-                    for what, fn in (("grf_events", tr.plot_grf_events),
-                                     ("emg_processing", tr.plot_emg_processing)):
-                        try:
-                            fn()
-                            made += 1
-                        except Exception as e:                   # noqa: BLE001
-                            failed.append(f"{name}/{what}: {type(e).__name__}: {e}")
-            print(f"[simulate figures] {made} written" + (f", {len(failed)} failed" if failed else ""))
-            for f in failed[:8]:
-                print(f"    {f}")
-            return 0
-        stage_kwarg = {"exbiomec": "do_exbiomec", "ma": "do_muscle_analysis",
-                       "so": "do_so", "rra": "do_rra", "cmc": "do_cmc", "forward": "do_forward", "mew": "do_mew", "ceinms": "do_ceinms"}[a]
-        if a == "ceinms":
-            import os
-            results = {}
-            for it in (iterations or s.iterations):
-                itr = s.iteration(it)
-                cal = bool(ns.calibrate) or not os.path.exists(os.path.join(
-                    itr.path, "ceinms_calibration", "subjectCalibrated.xml"))
-                results.update(s.run(iterations=[it], trials=trials, calibrate=cal,
-                                     replace=bool(ns.replace), do_ceinms=True))
-        else:
-            _extra = ({"cmc_duration": ns.duration}
-                      if a == "cmc" and getattr(ns, "duration", None) else {})
-            if a == "mew":
-                _mo = {"titin": bool(ns.titin), "jcf_weight": ns.jcf_weight,
-                       "out_name": ns.out_name, "tier": getattr(ns, "tier", None),
-                       "smoothing": getattr(ns, "smoothing", None)}
-                _extra["mew_opts"] = {k: v for k, v in _mo.items() if v not in (None, False)}
-                if getattr(ns, "smoothing", None) is not None:      # 0 is a real value (the filter above drops it)
-                    _extra["mew_opts"]["smoothing"] = float(ns.smoothing)
-                if getattr(ns, "emg_weight", None) is not None:
-                    _extra["mew_opts"]["emg_weight"] = float(ns.emg_weight)
-                if getattr(ns, "max_reserve", None):
-                    _extra["mew_opts"]["max_reserve"] = float(ns.max_reserve)
-                if getattr(ns, "no_passive", False):
-                    _extra["mew_opts"]["passive"] = False
-            results = s.run(iterations=iterations, trials=trials,
-                            replace=bool(ns.replace), **{stage_kwarg: True}, **_extra)
-        # one line per iteration: what ran, what was skipped, ok or not --
-        # the raw dict repeated every stage's empty lists and the report twice
-        for _it, _r in (results or {}).items():
-            if not isinstance(_r, dict):
-                print(f"[simulate {a}] {_it}: {_r}")
-                continue
-            _done = {k: v for k, v in _r.items()
-                     if isinstance(v, list) and v and k not in ("skipped",)}
-            _bits = [f"{k}: {', '.join(map(str, v))}" for k, v in _done.items()]
-            if _r.get("skipped"):
-                _bits.append(f"skipped: {', '.join(map(str, _r['skipped']))}")
-            _miss = (_r.get("report") or {}).get("missing") or []
-            if _miss:
-                _bits.append(f"MISSING: {', '.join(map(str, _miss))}")
-            print(f"[simulate {a}] {_it}: {'; '.join(_bits) or 'nothing to do'}"
-                  f"  -> {'ok' if _r.get('ok') else 'NOT OK'}")
-        return 0
-
     return None
+
+
+def _simulate_stage(a, ns) -> int:
+    """Run ONE stage `a` of `simulate` on ns.path (ns: the parsed simulate options)."""
+    # Direct dispatch straight to Iteration.run() via the Session it
+    # belongs to -- no legacy flag translation exists for this (there is
+    # no old flat-flag equivalent of a single simulate stage). Session()
+    # raises a clear FileNotFoundError when session.yaml is missing rather
+    # than silently doing nothing, which is exactly what a run command
+    # should do on a bad path.
+    from bioscout.session.recording import Session
+    try:
+        s = Session(ns.path)
+    except FileNotFoundError as e:
+        print(f"[simulate] {e}", file=sys.stderr)
+        return 1
+    iterations = ([i.strip() for i in ns.iteration.split(",") if i.strip()]
+                  if ns.iteration else None)
+    trials = [t.strip() for t in ns.trial.split(",")] if ns.trial else None
+    if iterations:
+        _known = set(s.iterations) | set((s._cfg.get("iterations") or {}))
+        _bad = [i for i in iterations if i not in _known]
+        if _bad:
+            print(f"[simulate {a}] no iteration(s) {_bad} in {ns.path} -- have "
+                  f"{', '.join(sorted(_known))}", file=sys.stderr)
+            return 1
+    # -- preflight: every stage after `scale` needs the iteration's scaled model.
+    # Say so ONCE and stop, instead of running each stage into "model not found".
+    if a not in ("scale", "emg"):
+        _missing = []
+        for it in (iterations or s.iterations):
+            try:
+                _ms = s.iteration(it).model_scaled
+            except Exception:                                # noqa: BLE001
+                _ms = None
+            if _ms and not os.path.exists(_ms):
+                _missing.append((it, _ms))
+        if _missing:
+            for it, _ms in _missing:
+                print(f"[simulate {a}] {it}: no scaled model ({_ms})\n"
+                      f"    -> run first: bioscout simulate {ns.path} scale --iteration {it}",
+                      file=sys.stderr)
+            return 1
+    if a == "scale":
+        bad = 0
+        for it in (iterations or s.iterations):
+            try:
+                _itr = s.iteration(it)
+                _tgt = getattr(_itr, "model_scaled", None)
+                _kept = bool(_tgt) and os.path.exists(_tgt) and not ns.replace
+                _out = _itr.scale_model(replace=bool(ns.replace))
+                # the skip verdict is logged inside scale_model's step log; say it here too
+                print(f"[simulate scale] {it}: " + (f"kept existing {_out or _tgt} (rebuild: scale --replace)"
+                                                   if _kept else f"ok -> {_out or _tgt}"))
+            except Exception as e:                           # noqa: BLE001
+                bad += 1
+                print(f"[simulate scale] {it}: FAILED -- {type(e).__name__}: {e}",
+                      file=sys.stderr)
+        return 1 if bad else 0
+    if a == "emg":
+        # session-wide: the [0, 1] reference spans every trial of the session,
+        # so it is one call whatever --iteration/--trial say
+        it = (iterations or s.iterations)[0]
+        s.iteration(it).run_emg_normalise(replace=bool(ns.replace))
+        print(f"[simulate emg] {s.name}: normalised across all trials")
+        return 0
+    if a == "febio":
+        from bioscout.simulate.febio.stage import run as _febio
+        return _febio(s, iterations=iterations, trials=trials, replace=bool(ns.replace),
+                      instants=[x.strip() for x in ns.instants.split(",")] if ns.instants else None,
+                      bones=bool(getattr(ns, "bones", False)))
+    if a == "figures":
+        made, failed = 0, []
+        for it in (iterations or s.iterations)[:1]:      # inputs are per trial, not per model
+            itr = s.iteration(it)
+            for name in (trials or [t for t, m in (s._cfg.get("trials") or {}).items()
+                                    if str((m or {}).get("type", "")).lower() != "static"]):
+                tr = itr.trial(name)
+                for what, fn in (("grf_events", tr.plot_grf_events),
+                                 ("emg_processing", tr.plot_emg_processing)):
+                    try:
+                        fn()
+                        made += 1
+                    except Exception as e:                   # noqa: BLE001
+                        failed.append(f"{name}/{what}: {type(e).__name__}: {e}")
+        print(f"[simulate figures] {made} written" + (f", {len(failed)} failed" if failed else ""))
+        for f in failed[:8]:
+            print(f"    {f}")
+        return 0
+    stage_kwarg = {"exbiomec": "do_exbiomec", "ma": "do_muscle_analysis",
+                   "so": "do_so", "rra": "do_rra", "cmc": "do_cmc", "forward": "do_forward", "mew": "do_mew", "ceinms": "do_ceinms"}[a]
+    if a == "ceinms":
+        pass   # os is module-level (a local import here made os unbound in the scale branch)
+        results = {}
+        for it in (iterations or s.iterations):
+            itr = s.iteration(it)
+            cal = bool(ns.calibrate) or not os.path.exists(os.path.join(
+                itr.path, "ceinms_calibration", "subjectCalibrated.xml"))
+            results.update(s.run(iterations=[it], trials=trials, calibrate=cal,
+                                 replace=bool(ns.replace), do_ceinms=True))
+    else:
+        _extra = ({"cmc_duration": ns.duration}
+                  if a == "cmc" and getattr(ns, "duration", None) else {})
+        if a == "mew":
+            _mo = {"titin": bool(ns.titin), "jcf_weight": ns.jcf_weight,
+                   "out_name": ns.out_name, "tier": getattr(ns, "tier", None),
+                   "smoothing": getattr(ns, "smoothing", None)}
+            _extra["mew_opts"] = {k: v for k, v in _mo.items() if v not in (None, False)}
+            if getattr(ns, "smoothing", None) is not None:      # 0 is a real value (the filter above drops it)
+                _extra["mew_opts"]["smoothing"] = float(ns.smoothing)
+            if getattr(ns, "emg_weight", None) is not None:
+                _extra["mew_opts"]["emg_weight"] = float(ns.emg_weight)
+            if getattr(ns, "max_reserve", None):
+                _extra["mew_opts"]["max_reserve"] = float(ns.max_reserve)
+            if getattr(ns, "no_passive", False):
+                _extra["mew_opts"]["passive"] = False
+        results = s.run(iterations=iterations, trials=trials,
+                        replace=bool(ns.replace), **{stage_kwarg: True}, **_extra)
+    # one line per iteration: what ran, what was skipped, ok or not --
+    # the raw dict repeated every stage's empty lists and the report twice
+    for _it, _r in (results or {}).items():
+        if not isinstance(_r, dict):
+            print(f"[simulate {a}] {_it}: {_r}")
+            continue
+        _done = {k: v for k, v in _r.items()
+                 if isinstance(v, list) and v and k not in ("skipped",)}
+        _bits = [f"{k}: {', '.join(map(str, v))}" for k, v in _done.items()]
+        if _r.get("skipped"):
+            _bits.append(f"skipped: {', '.join(map(str, _r['skipped']))}")
+        _miss = (_r.get("report") or {}).get("missing") or []
+        if _miss:
+            _bits.append(f"MISSING: {', '.join(map(str, _miss))}")
+        from bioscout.utils.shared import log_compact as _lc
+        if _r.get("ok") and _lc():
+            continue                          # compact log: the step lines already say ok
+        print(f"[simulate {a}] {_it}: {'; '.join(_bits) or 'nothing to do'}"
+              f"  -> {'ok' if _r.get('ok') else 'NOT OK'}")
+    # non-zero when any iteration is not ok, so a chain (`simulate S exbiomec ma so`) stops here
+    return 0 if all((not isinstance(_r, dict)) or _r.get("ok", True)
+                    for _r in (results or {}).values()) else 1
+
 
 
 def _open_file(paths) -> int:
@@ -1092,95 +1058,264 @@ def _open_file(paths) -> int:
 # --------------------------------------------------------------------------- #
 # entry
 # --------------------------------------------------------------------------- #
-_SIM_STAGES = ("scale", "emg", "exbiomec", "ma", "so", "rra", "cmc", "forward", "mew",
-               "febio", "figures", "ceinms", "moco")
-#: options that take a value, and the stages that accept each stage-specific one
-_SIM_VALUE_OPTS = {"--iteration", "--trial", "--duration", "--instants", "--side", "--mesh", "--by"}
-_SIM_ONLY = {"--by": (), "--calibrate": ("ceinms",), "--duration": ("cmc",), "--instants": ("febio",),
-             "--bones": ("febio",), "--side": ("moco",), "--mesh": ("moco",)}
+#: stage -> one-line help, in pipeline order
+SIM_STAGES = {
+    "scale": "build each iteration's scaled model (existing ones kept unless --replace)",
+    "emg": "session-wide EMG normalisation (once per session)",
+    "exbiomec": "inverse kinematics -> inverse dynamics",
+    "ma": "muscle analysis",
+    "so": "static optimisation -> muscle moments -> joint reaction",
+    "ceinms": "calibrate + execute CEINMS -> joint reaction",
+    "mew": "mew (Python muscle solver) -> joint reaction",
+    "moco": "OpenSim Moco muscle redundancy on every picked trial",
+    "rra": "residual reduction algorithm",
+    "cmc": "computed muscle control -> joint reaction",
+    "forward": "CMC tracking -> open-loop forward simulation",
+    "febio": "FEBio knee contact at stance instants",
+    "figures": "per-trial QC figures (grf_events.png, emg_processing.png)",
+}
+_SIM_STAGES = tuple(SIM_STAGES)
+#: what `simulate SESSION` runs when no stage is named (scale only builds missing models)
+SIM_DEFAULT = ("scale", "exbiomec", "ma", "so")
+#: option (argparse dest) -> the stage it belongs to; given without that stage = an error
+_SIM_ONLY = {"calibrate": "ceinms", "duration": "cmc", "instants": "febio", "bones": "febio",
+             "side": "moco", "mesh": "moco", "titin": "mew", "jcf_weight": "mew", "tier": "mew",
+             "smoothing": "mew", "no_passive": "mew", "max_reserve": "mew", "emg_weight": "mew",
+             "out_name": "mew"}
 
 
-def _simulate_chain(session, rest):
-    """`bioscout simulate SESSION [options] exbiomec ma so ...`: one stage after the
-    other, each with the options it accepts; stops at the first stage that fails.
-    `moco` runs `simulate moco run` on every selected trial (side: --side, else the
-    session's implanted/measured side, else r)."""
-    import os
-    # absolute: a stage chdirs into the project/trial folders, so a relative path
-    # would no longer point at the session for the next stage
-    session = os.path.abspath(session)
-    stages, opts, i = [], [], 0
-    while i < len(rest):
-        a = rest[i]
-        if a in _SIM_STAGES:
-            stages.append(a)
-        elif a.startswith("-"):
-            key = a.split("=", 1)[0]
-            if key in _SIM_VALUE_OPTS and "=" not in a and i + 1 < len(rest):
-                opts.append((key, rest[i + 1]))
-                i += 1
-            else:
-                opts.append((key, a.split("=", 1)[1] if "=" in a else None))
-        else:
-            print(f"[simulate] unknown stage {a!r} (stages: {', '.join(_SIM_STAGES)})")
-            return 2
-        i += 1
+def _simulate_parser() -> argparse.ArgumentParser:
+    """The ONE parser of `bioscout simulate` (every option is declared here and nowhere else)."""
+    p = argparse.ArgumentParser(
+        prog="bioscout simulate", formatter_class=argparse.RawDescriptionHelpFormatter,
+        usage="bioscout simulate SESSION [STAGE ...] [options]",
+        description="Run the pipeline on one session (the folder holding session.yaml).\n"
+                    "No STAGE: " + " -> ".join(SIM_DEFAULT) + " (scale only where the scaled model is\n"
+                    "missing), then the summary pages. Every iteration and every non-static trial\n"
+                    "unless --iteration / --trial narrow it. Results already on disk are kept\n"
+                    "unless --replace.\n\nstages (run in the order given):\n"
+                    + "\n".join(f"  {k:<9} {v}" for k, v in SIM_STAGES.items()),
+        epilog="examples:\n"
+               "  bioscout simulate $S                                    everything that is missing\n"
+               "  bioscout simulate $S so --iteration gpk_v4_020c --replace\n"
+               "  bioscout simulate $S ma so --iteration catelli_v4,catelli_v4_pyosim --trial Gehen_01\n"
+               "  bioscout simulate $S --iteration 'gpk_v4_02*'           wildcards work\n"
+               "  bioscout simulate moco check | run TRIAL                Moco's own commands\n"
+               "  bioscout simulate run-tool SETUP.xml [--engine pyosim]  an OpenSim setup file, no session")
+    p.add_argument("words", nargs="*", metavar="SESSION [STAGE ...]")
+    p.add_argument("--iteration", "--iterations", metavar="A,B",
+                   help="iteration(s), comma-separated, * and ? allowed (default: all)")
+    p.add_argument("--trial", "--trials", metavar="T1,T2",
+                   help="trial(s), comma-separated, * and ? allowed (default: every non-static trial)")
+    p.add_argument("--replace", action="store_true", help="recompute results that already exist")
+    p.add_argument("--rescale", action="store_true",
+                   help="no STAGE given: also rebuild scaled models that exist (default: only missing ones)")
+    p.add_argument("--dry-run", action="store_true", help="print what would run and stop")
+    p.add_argument("--by", choices=["stage", "iteration"], default=None,
+                   help="stage (default): each stage for every iteration, then the next stage; "
+                        "iteration: one iteration through all stages, then the next (setting run_order)")
+    g = p.add_argument_group("ceinms")
+    g.add_argument("--calibrate", action="store_true",
+                   help="(re)calibrate first (default: only when there is no calibration yet)")
+    g = p.add_argument_group("cmc")
+    g.add_argument("--duration", type=float, metavar="S", help="only the first S seconds of the window")
+    g = p.add_argument_group("febio")
+    g.add_argument("--instants", metavar="A,B",
+                   help="only these instants (heel_strike,peak1,midstance,peak2,toe_off)")
+    g.add_argument("--bones", action="store_true", help="elastic femur/tibia + implant -> <trial>/febio_bone/")
+    g = p.add_argument_group("moco")
+    g.add_argument("--side", choices=["r", "l"], help="default: the session's instrumented side, else r")
+    g.add_argument("--mesh", metavar="N", help="mesh intervals")
+    g = p.add_argument_group("mew")
+    g.add_argument("--titin", action="store_true", help="activation-dependent titin (WLC, Tiessen et al. 2026)")
+    g.add_argument("--jcf-weight", type=float, default=None, metavar="Z",
+                   help="also minimise per-joint crossing muscle force in BW (try 1)")
+    g.add_argument("--tier", type=int, default=None, choices=[0, 1, 2, 3],
+                   help="1 = static optimisation (no EMG), 2 = EMG-informed, 3 = calibrated")
+    g.add_argument("--smoothing", type=float, default=None, metavar="W",
+                   help="temporal smoothing weight (0 = every frame on its own, as OpenSim's SO)")
+    g.add_argument("--no-passive", action="store_true", help="leave out the passive fibre force")
+    g.add_argument("--max-reserve", type=float, default=None, metavar="NM",
+                   help="cap the reserve per coordinate at +-NM N m")
+    g.add_argument("--emg-weight", type=float, default=None, metavar="G",
+                   help="EMG-tracking weight (tier 2 default 30, 0 = ignore EMG)")
+    g.add_argument("--out-name", default=None, metavar="NAME",
+                   help="write to <trial>/muscle_forces/mew_NAME/")
+    return p
 
-    def opts_for(st):
-        out = []
-        for k, v in opts:
-            if st not in _SIM_ONLY.get(k, (st,)):
-                continue
-            out += [k] + ([v] if v is not None else [])
-        return out
 
-    o = dict(opts)
-    by = (o.get("--by") or os.environ.get("BIOSCOUT_RUN_ORDER") or "stage").strip().lower()
-    if by not in ("stage", "iteration"):
-        print(f"[simulate] --by {by!r}: use 'stage' or 'iteration'")
+def _pick(spec, known, what):
+    """'a,b*' -> the names of `known` it selects, in `known` order for wildcards. None = all."""
+    import fnmatch
+    if not spec:
+        return None
+    out = []
+    for tok in (x.strip() for x in spec.split(",") if x.strip()):
+        hit = ([k for k in known if fnmatch.fnmatchcase(k, tok)] if any(c in tok for c in "*?[")
+               else [tok] if tok in known else [])
+        if not hit:
+            raise ValueError(f"no {what} matches {tok!r} -- have: {', '.join(known) or '-'}")
+        out += [h for h in hit if h not in out]
+    return out
+
+
+def _env_hint() -> str:
+    """`conda activate NAME` for a conda environment on this computer that HAS opensim installed."""
+    import glob, json, subprocess
+    try:
+        out = subprocess.run("conda env list --json", shell=True, capture_output=True, text=True, timeout=60).stdout
+        have = [os.path.basename(e.rstrip("/\\")) for e in json.loads(out or "{}").get("envs", [])
+                if glob.glob(os.path.join(e, "Lib", "site-packages", "opensim*"))
+                or glob.glob(os.path.join(e, "lib", "python*", "site-packages", "opensim*"))]
+        if have:
+            return " | ".join(f"conda activate {n}" for n in have)
+    except Exception:                                            # noqa: BLE001
+        pass
+    return "`conda env list` shows the environments; pick the one with opensim"
+
+
+def _say(msg=""):
+    """A line the user must see: stdout (the run log while a run captures it) AND the terminal."""
+    print(msg, flush=True)
+    try:
+        sh = sys.modules.get("bioscout.utils.shared")
+        con = getattr(sh, "_CONSOLE_FILE", None) if sh is not None and getattr(sh, "QUIET_CONSOLE", False) else None
+        if con is not None:
+            print(msg, file=con, flush=True)
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
+def _simulate_main(argv) -> int:
+    """`bioscout simulate SESSION [STAGE ...] [options]` -- see _simulate_parser()."""
+    import time
+    p = _simulate_parser()
+    argv = list(argv)
+    if not argv:
+        p.print_help()
+        return 0
+    ns = p.parse_intermixed_args(argv)
+    words = list(ns.words)
+    if not words:
+        p.error("the session folder is missing")
+    # old order `simulate so SESSION`: still read, say what the form is now
+    if words[0] in SIM_STAGES and len(words) > 1 and words[1] not in SIM_STAGES:
+        words = [words[1], words[0]] + words[2:]
+        print(f"[simulate] the session comes first now: bioscout simulate {words[0]} {' '.join(words[1:])} ...")
+    session, stages = os.path.abspath(words[0]), words[1:]   # absolute: stages chdir into trial folders
+    bad = [s for s in stages if s not in SIM_STAGES]
+    if bad:
+        import difflib
+        near = difflib.get_close_matches(bad[0], SIM_STAGES, n=1)
+        print(f"[simulate] unknown stage {bad[0]!r}" + (f" -- did you mean {near[0]!r}?" if near else "")
+              + f"\n           stages: {', '.join(SIM_STAGES)}", file=sys.stderr)
         return 2
-    if by == "iteration":                 # one iteration through every stage, then the next
-        if o.get("--iteration"):
-            its = [x.strip() for x in o["--iteration"].split(",") if x.strip()]
-        else:
-            from bioscout.session.recording import Session
-            its = list(Session(session).iterations)
-        plan = [(it, st) for it in its for st in stages]
-    else:                                 # each stage for every iteration, then the next stage
-        plan = [(None, st) for st in stages]
+    if not os.path.isfile(os.path.join(session, "session.yaml")):
+        print(f"[simulate] no session.yaml in {session}" + (
+            f" ({words[0]!r} is a stage: the session folder is missing)" if words[0] in SIM_STAGES else ""),
+            file=sys.stderr)
+        return 2
+    full = not stages
+    if full:
+        stages = list(SIM_DEFAULT)
+    elif ns.rescale:
+        p.error("--rescale is for a run without stages; with stages use: scale --replace")
+    for dest, st in _SIM_ONLY.items():
+        if getattr(ns, dest, None) not in (None, False) and st not in stages:
+            print(f"[simulate] --{dest.replace('_', '-')} belongs to the {st!r} stage, which is not in "
+                  f"this run ({' '.join(stages)})", file=sys.stderr)
+            return 2
 
-    def with_it(argv, it):
-        if it is None:
-            return argv
-        out, skip = [], False
-        for a in argv:
-            if skip:
-                skip = False
-                continue
-            if a == "--iteration":
-                skip = True
-                continue
-            out.append(a)
-        return out + ["--iteration", it]
+    from bioscout.session.recording import Session
+    try:
+        s = Session(session)
+    except FileNotFoundError as e:
+        print(f"[simulate] {e}", file=sys.stderr)
+        return 1
+    cfg = getattr(s, "_cfg", None) or {}
+    known_its = list(dict.fromkeys(list(s.iterations) + list(cfg.get("iterations") or {})))
+    dyn = [t for t, m in (cfg.get("trials") or {}).items() if str((m or {}).get("type", "")).lower() != "static"]
+    try:
+        its = _pick(ns.iteration, known_its, "iteration")
+        trials = _pick(ns.trial, list(cfg.get("trials") or {}), "trial")
+    except ValueError as e:
+        _say(f"[simulate] {e}")
+        return 1
+    ns.path = session
+    ns.iteration = ",".join(its) if its else None
+    ns.trial = ",".join(trials) if trials else None
+    by = (ns.by or os.environ.get("BIOSCOUT_RUN_ORDER") or "stage").strip().lower()
+    by = by if by in ("stage", "iteration") else "stage"
+    run_its = its or list(s.iterations) or known_its
+    plan = ([(it, st) for it in run_its for st in stages] if by == "iteration"
+            else [(None, st) for st in stages])
 
-    for n, (it, st) in enumerate(plan, 1):
-        print(f"\n[simulate] ===== {n}/{len(plan)}: {st}" + (f"  [{it}]" if it else "") + " =====",
-              flush=True)
-        if st == "moco":
-            oo = dict(o)
+    _say(f"[simulate] {os.path.basename(os.path.dirname(session))}/{os.path.basename(session)}: "
+          f"{' -> '.join(stages)}{'  (default pipeline)' if full else ''}\n"
+          f"           iterations ({len(run_its)}): {', '.join(run_its)}\n"
+          f"           trials ({len(trials or dyn)}): {', '.join(trials or dyn)}\n"
+          f"           existing results: {'REPLACED' if ns.replace else 'kept'}; order: by {by}")
+
+    if ns.dry_run:
+        for n, (it, st) in enumerate(plan, 1):
+            _say(f"    {n}. {st}" + (f" [{it}]" if it else ""))
+        return 0
+    # OpenSim iterations need the opensim module: say so once, before anything runs
+    import importlib.util as _ilu
+    _it_cfg = cfg.get("iterations") or {}
+    _osim_its = [i for i in run_its if str((_it_cfg.get(i) or {}).get("engine") or "opensim").lower() != "pyosim"]
+    if _osim_its and any(st != "figures" for st in stages) and _ilu.find_spec("opensim") is None:
+        _py = [i for i in run_its if i not in _osim_its]
+        _say(f"[simulate] OpenSim is not installed in this Python ({sys.executable}).\n"
+             f"           OpenSim iterations cannot run here: {', '.join(_osim_its)}\n"
+             f"           -> activate the environment that has opensim: {_env_hint()}"
+             + (f"\n           -> or run only the pyosim iterations: --iteration {','.join(_py)}" if _py else ""))
+        return 1
+    # the session page is rebuilt once at the end, not after every stage
+    os.environ["BIOSCOUT_DEFER_SESSION_SUMMARY"] = "1"
+    done, code = [], 0
+    try:
+        for n, (it, st) in enumerate(plan, 1):
+            _say(f"\n[simulate] ===== {n}/{len(plan)}: {st}" + (f"  [{it}]" if it else "") + " =====")
+            one = argparse.Namespace(**vars(ns))
             if it:
-                oo["--iteration"] = it
-            code = _simulate_moco_trials(session, oo)
-        else:
-            kind, code = route(with_it(["simulate", st, session] + opts_for(st), it))
-            code = code if kind == "exit" else 0
-        if code:
-            left = [f"{s2}" + (f"[{i2}]" if i2 else "") for i2, s2 in plan[n:]]
-            print(f"[simulate] {st!r}{' [' + it + ']' if it else ''} failed (exit {code}) -- stopping; "
-                  f"not run: {', '.join(left) or '-'}")
-            return code
-    print(f"[simulate] all done ({by} order): {' -> '.join(stages)}")
-    return 0
+                one.iteration = it
+            if st == "scale" and full:
+                one.replace = bool(ns.rescale)          # --replace never rebuilds scaled models by itself
+            t0 = time.time()
+            try:
+                if st == "moco":
+                    o = {"--iteration": one.iteration, "--trial": one.trial, "--side": ns.side, "--mesh": ns.mesh}
+                    if ns.replace:
+                        o["--replace"] = None
+                    code = _simulate_moco_trials(session, o)
+                else:
+                    code = _simulate_stage(st, one) or 0
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:                               # noqa: BLE001
+                _say(f"[simulate {st}] FAILED -- {type(e).__name__}: {e}")
+                code = 1
+            done.append((st, it, time.time() - t0, code))
+            if code:
+                break
+    finally:
+        os.environ.pop("BIOSCOUT_DEFER_SESSION_SUMMARY", None)
+        if any(st not in ("scale", "figures") for st, *_ in done):
+            try:
+                from bioscout.plot import session_summary as _ss
+                _ss.write(session, log=print)
+            except Exception as e:                               # noqa: BLE001
+                _say(f"  [session summary] skipped: {type(e).__name__}: {e}")
+    _say("\n[simulate] " + ("done" if not code else "STOPPED"))
+    for st, it, dt, c in done:
+        _say(f"    {st:<9}{(' [' + it + ']') if it else '':<28} {dt:8.1f} s   {'ok' if not c else f'FAILED (exit {c})'}")
+    left = [s2 + (f" [{i2}]" if i2 else "") for i2, s2 in plan[len(done):]]
+    if left:
+        _say(f"    not run: {', '.join(left)}")
+    if code:
+        _say("    the reason is in the run log (path printed at the start), or rerun with --verbose")
+    return code
 
 
 def _simulate_moco_trials(session, o):
@@ -1193,7 +1328,7 @@ def _simulate_moco_trials(session, o):
     tr_cfg = cfg.get("trials") or {}
     trials = (o.get("--trial") or "").split(",") if o.get("--trial") else \
         [t for t, m in tr_cfg.items() if str((m or {}).get("type", "")).lower() != "static"]
-    side = o.get("--side") or str(cfg.get("implanted_side") or cfg.get("measured_side") or "r")[:1].lower()
+    side = o.get("--side") or str(cfg.get("implanted_side") or (cfg.get("instrumented_side") or cfg.get("measured_side")) or "r")[:1].lower()
     code = 0
     for it in its:
         for t in trials:
@@ -1210,6 +1345,8 @@ def _simulate_moco_trials(session, o):
 #: build_parser() only lists them for `bioscout VERB -h`.
 FORWARDS = {
     ("update",): "bioscout.session.update:main",
+    ("simulate", "run-tool"): "bioscout.simulate.run_tool:main",
+    ("simulate", "run_tool"): "bioscout.simulate.run_tool:main",
     ("simulate", "moco"): "bioscout.simulate.moco.cli:main",
     ("simulate", "ceinms_emg"): "bioscout.emg.ceinms_quality:main",
     ("simulate", "ceinms-emg"): "bioscout.emg.ceinms_quality:main",
@@ -1227,6 +1364,10 @@ FORWARDS = {
     ("plot", "trial-summary"): "bioscout.plot.trial_summary:main",
     ("plot", "session_summary"): "bioscout.plot.session_summary:main",
     ("plot", "session-summary"): "bioscout.plot.session_summary:main",
+    ("plot", "project_summary"): "bioscout.plot.project_summary:main",
+    ("plot", "project-summary"): "bioscout.plot.project_summary:main",
+    ("plot", "session_summary_v2"): "bioscout.plot.session_summary_v2:main",
+    ("plot", "session-summary-v2"): "bioscout.plot.session_summary_v2:main",
 }
 
 
@@ -1286,11 +1427,19 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
         _n = 2 if tuple(argv[:2]) in FORWARDS else 1
         return ("exit", _call_forward(_fw, argv[_n:]))
 
-    # `simulate SESSION [options] STAGE [STAGE ...]`: several stages in one command,
-    # run in the order given (each exactly as `simulate STAGE SESSION [options]`).
-    if (argv[:1] == ["simulate"] and len(argv) > 2 and not argv[1].startswith("-")
-            and argv[1] not in _SIM_STAGES and any(a in _SIM_STAGES for a in argv[2:])):
-        return ("exit", _simulate_chain(argv[1], argv[2:]))
+    # `simulate SESSION [STAGE ...] [options]` has its own parser (`simulate moco check|run`
+    # and `simulate ceinms_emg` were forwarded above)
+    if argv[:1] == ["simulate"]:
+        try:
+            return ("exit", _simulate_main(argv[1:]))
+        finally:                                # the live page: this command is no longer running
+            try:
+                from bioscout.plot import live as _lv
+                _lv.end()
+            except Exception:                   # noqa: BLE001
+                pass
+    if argv[:2] == ["help", "simulate"]:
+        return ("exit", _simulate_main(["-h"]))
 
     # `bioscout plot p01 s_all` == `bioscout plot figures p01 s_all`. argparse
     # cannot have both a free positional list and subcommands on one parser, so
@@ -1305,7 +1454,9 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
                                          "jcf_coverage", "jcf-coverage",
                                          "kinematics", "model_summary",
                                          "trial_summary", "trial-summary",
-                                         "session_summary", "session-summary"):
+                                         "session_summary", "session-summary",
+                                         "session_summary_v2", "session-summary-v2",
+                                         "project_summary", "project-summary"):
             argv = ["plot", "figures"] + rest
 
     # `bioscout help [VERB]` == `bioscout [VERB] --help`
@@ -1324,7 +1475,7 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
 
     # A verb with subcommands, given none: show that verb's help rather than
     # silently doing nothing.
-    if ns.verb in ("session", "model", "utils", "plot", "simulate",
+    if ns.verb in ("session", "model", "utils", "plot",
                    "project") and not getattr(ns, "action", None):
         parser.parse_args([ns.verb, "--help"])          # exits
 

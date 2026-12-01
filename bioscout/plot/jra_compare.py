@@ -82,7 +82,7 @@ def jra_compare(trial, log=print):
         with open(os.path.join(ses, "session.yaml"), encoding="utf-8") as fh:
             cfg = yaml.safe_load(fh) or {}
         mass = float(cfg.get("body_mass") or 0) or None
-        side_meas = str(cfg.get("measured_side") or cfg.get("implanted_side") or "r").lower()[:1]
+        side_meas = str((cfg.get("instrumented_side") or cfg.get("measured_side")) or cfg.get("implanted_side") or "r").lower()[:1]
     except Exception:                                            # noqa: BLE001
         pass
     bw = mass * 9.81 if mass else 1.0

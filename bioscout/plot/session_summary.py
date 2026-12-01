@@ -1,10 +1,11 @@
 """<session>/summary.html -- every iteration x trial of a session on one interactive page.
 
 The session-level companion of ``<trial>/summary.html`` (:mod:`bioscout.plot.trial_summary`).
-Same single source for the trial data: each trial's result files are gathered by
-:func:`bioscout.plot.live.collect` and turned into curves in the browser by
-``summaryData`` (``summary_web/summaryhtml.js``); the comparison page itself is
-``summary_web/sessionhtml.js``. Both are inlined with Plotly, so the file opens offline.
+Each trial's result files are gathered by :func:`bioscout.plot.live.collect` and turned,
+here, into the 101-point curves the page draws (:mod:`bioscout.plot.session_reduce`, the
+Python twin of ``summaryData`` in ``summary_web/summaryhtml.js``); the page itself is
+``summary_web/sessionhtml.js``, inlined with Plotly, so the file opens offline. The page
+only draws: nothing is parsed or filtered when it opens (2026-12-01).
 
 On the page: pick iterations, trials (or a whole task), method (SO / CEINMS / MOCO /
 MEW / CMC) and side, and arrange them as
@@ -17,9 +18,9 @@ for joint contact force (with the implant's in vivo curve when present), joint
 angles, ID vs muscle moments, muscle-group contributions to the JCF peak and muscle
 activations (with EMG), plus a table of peaks / RMSE / r2 vs in vivo per iteration.
 
-Size: every .sto/.mot is thinned to at most ``MAX_ROWS`` rows (the page works on
-101 points per trial anyway) and the files of each trial are zlib-compressed;
-raw EMG is kept whole because its envelope is computed from it.
+Size: about 0.1 MB per iteration x trial (its curves, zlib-compressed), plus Plotly and
+each model's bone meshes once. Before the curves are computed every .sto/.mot is thinned
+to at most ``MAX_ROWS`` rows; raw EMG is kept whole because its envelope needs it.
 
 Written at the end of every ``Iteration.run`` (next to the trial pages) and by
 
@@ -164,9 +165,9 @@ def _load_cache(ses):
     try:
         with open(os.path.join(ses, CACHE), encoding="utf-8") as fh:
             c = json.load(fh)
-        return c if c.get("v") == 1 else {"v": 1, "trials": {}}
+        return c if c.get("v") == 4 else {"v": 4, "trials": {}}
     except Exception:                                            # noqa: BLE001
-        return {"v": 1, "trials": {}}
+        return {"v": 4, "trials": {}}
 
 
 def _save_cache(ses, cache):
@@ -180,14 +181,17 @@ def _save_cache(ses, cache):
         pass
 
 
-def collect_session(ses, log=None, use_cache=True):
-    """{title, side, mass, iterations:[...], trials:[{it, trial, task, z}]} for a session folder."""
+def collect_session(ses, log=None, use_cache=True, only=None):
+    """{title, side, mass, iterations:[...], trials:[{it, trial, task, r}]} for a session folder
+    (r = zlib + base64 of :func:`bioscout.plot.session_reduce.reduce_trial`).
+    only = (iteration, trial): that run alone (the live page's single-run view); the cache keeps the rest."""
     from bioscout.plot.live import _cfg, collect
+    from bioscout.plot.session_reduce import reduce_trial
     ses = os.path.abspath(str(ses))
     cfg = _cfg(ses)
     trial_cfg = cfg.get("trials") or {}
     out = {"title": f"{os.path.basename(os.path.dirname(ses))} / {os.path.basename(ses)}",
-           "side": (lambda v: v if v in ("l", "r") else "r")(str(cfg.get("measured_side") or cfg.get("implanted_side") or "r").strip().lower()[:1]),   # implanted_side = old name (2026-11-27)
+           "side": (lambda v: v if v in ("l", "r") else "r")(str((cfg.get("instrumented_side") or cfg.get("measured_side")) or cfg.get("implanted_side") or "r").strip().lower()[:1]),   # implanted_side = old name (2026-11-27)
            "joint": str(cfg.get("instrumented_joint") or ""),
            "iterations": [], "trials": []}
     out["emgQuality"] = _emg_quality(ses)
@@ -195,11 +199,14 @@ def collect_session(ses, log=None, use_cache=True):
     out["intro"] = _intro(ses, cfg.get("summary_intro"))   # session.yaml summary_intro: markdown file(s) -> "Intro" section
     # per-trial cache (keyed on the mtimes of the trial's result files + folders): a rebuild only
     # re-reads the trials that changed (2026-12-01; was ~1000 opens for 36 runs every time)
-    cache = _load_cache(ses) if use_cache else {"v": 1, "trials": {}}
-    new_cache = {"v": 1, "trials": {}}
+    cache = _load_cache(ses) if use_cache else {"v": 4, "trials": {}}
+    new_cache = {"v": 4, "trials": {}}
     common = [os.path.join(ses, "session.yaml"), os.path.join(ses, "2_experimental", "emg_quality.csv")]
     n_hit = 0
+    meshes = {}          # iteration -> zlib+base64 of its model's bone meshes (once per model, for the 3D view)
     for it, label, color in _iterations(ses, cfg):
+        if only and it != only[0]:
+            continue
         tdirs = sorted(os.path.dirname(p) for p in
                        glob.glob(os.path.join(ses, "3_iterations", it, "*", "external_biomechanics")))
         if not tdirs:
@@ -208,6 +215,8 @@ def collect_session(ses, log=None, use_cache=True):
         out["iterations"].append({"name": it, "label": label, "color": color, "actuators": _act, "actuatorsFull": _act_full})
         for t in tdirs:
             tn = os.path.basename(t)
+            if only and tn != only[1]:
+                continue
             key = f"{it}/{tn}"
             task = str((trial_cfg.get(tn) or {}).get("type") or re.sub(r"_\d+$", "", tn))
             hit = cache["trials"].get(key)
@@ -215,7 +224,7 @@ def collect_session(ses, log=None, use_cache=True):
                 sig = _signature(hit["sources"] + _watch_dirs(ses, t) + common)
                 if sig == hit["sig"]:
                     new_cache["trials"][key] = hit
-                    out["trials"].append({"it": it, "trial": tn, "task": task, "z": hit["z"]})
+                    out["trials"].append({"it": it, "trial": tn, "task": task, "r": hit["r"]})
                     n_hit += 1
                     continue
             try:
@@ -224,15 +233,42 @@ def collect_session(ses, log=None, use_cache=True):
                 if log:
                     log(f"  [session summary] {it}/{tn}: skipped ({type(e).__name__}: {e})")
                 continue
+            _mesh = d["files"].pop("model_meshes.json", None)
+            if _mesh and it not in meshes:
+                meshes[it] = base64.b64encode(zlib.compress(_mesh.encode(), 6)).decode()
             files = {k: (v if k in KEEP_WHOLE else _thin(v)) for k, v in d["files"].items()}
-            payload = json.dumps({"files": files, "mass": d.get("mass"), "emgMap": d.get("emgMap")})
-            z = base64.b64encode(zlib.compress(payload.encode(), 6)).decode()
+            try:                                 # the curves the page draws (was: the files, parsed in the browser)
+                red = reduce_trial(files, d.get("mass"), d.get("emgMap"), out["side"])
+            except Exception as e:                               # noqa: BLE001
+                if log:
+                    log(f"  [session summary] {it}/{tn}: skipped ({type(e).__name__}: {e})")
+                continue
+            if red is None:                      # no inverse kinematics: nothing to draw
+                continue
+            z = base64.b64encode(zlib.compress(json.dumps(red, separators=(",", ":")).encode(), 6)).decode()
             srcs = list(d.get("sources") or [])
             if not d.get("skipped"):                     # a file that failed to read is retried next time
                 new_cache["trials"][key] = {"sources": srcs, "sig": _signature(srcs + _watch_dirs(ses, t) + common),
-                                            "z": z}
-            out["trials"].append({"it": it, "trial": tn, "task": task, "z": z})
+                                            "r": z}
+            out["trials"].append({"it": it, "trial": tn, "task": task, "r": z})
+    for _i in out["iterations"]:
+        _z = meshes.get(_i["name"])
+        if _z is None:                      # every trial of it came from the cache: read the mesh cache directly
+            try:
+                from bioscout.plot.model_summary import _model_path
+                from bioscout.plot import meshpack as _mp
+                _m = _model_path(ses, _i["name"], cfg)
+                _has_q = glob.glob(os.path.join(ses, "3_iterations", _i["name"], "*", "external_biomechanics", "body_orientations.sto"))
+                if _m and os.path.isfile(_m) and _has_q:
+                    _z = base64.b64encode(zlib.compress(_mp.pack_json(
+                        _m, cache_dir=os.path.join(ses, "4_outputs", ".mesh_cache")).encode(), 6)).decode()
+            except Exception:                                    # noqa: BLE001
+                _z = None
+        if _z:
+            _i["meshz"] = _z
     if use_cache:
+        if only:                                # one run read: keep every other run's cache entry
+            new_cache["trials"] = {**cache["trials"], **new_cache["trials"]}
         _save_cache(ses, new_cache)
         if log and n_hit:
             log(f"  [session summary] {n_hit}/{len(out['trials'])} trials unchanged (cache)")
@@ -270,7 +306,14 @@ try {
 
 
 def build(ses, log=None):
-    """HTML text of ``<session>/summary.html``."""
+    """HTML text of ``<session>/summary.html``: built by session_summary_v2 since 2026-12-01 (faster, new
+    look); the page below is the old one, kept until nothing needs to compare with it."""
+    from bioscout.plot import session_summary_v2 as _v2
+    return _v2.build(ses, log=log)
+
+
+def _build_v1(ses, log=None):
+    """The page as it was before session_summary_v2 (plain sessionhtml.js)."""
     d = collect_session(ses, log=log)
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<title>{d['title'].replace('<', '')} -- session summary</title></head><body>"
@@ -284,10 +327,21 @@ def build(ses, log=None):
 
 
 def write(ses, log=None):
-    """Write ``<session>/summary.html``. Never raises; returns the path or None."""
+    """Write ``<session>/summary.html``. Never raises; returns the path or None.
+    Done by session_summary_v2.write since 2026-12-01."""
+    try:
+        from bioscout.plot import session_summary_v2 as _v2
+        return _v2.write(ses, log=log)
+    except Exception as e:                                       # noqa: BLE001
+        if log:
+            log(f"  [session summary] {os.path.basename(str(ses))}: not written ({type(e).__name__}: {e})")
+        return None
+
+
+def _write_v1(ses, log=None):
     try:
         p = os.path.join(os.path.abspath(str(ses)), SUMMARY)
-        txt = build(ses, log=log)
+        txt = _build_v1(ses, log=log)
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(txt)
@@ -302,7 +356,12 @@ def write(ses, log=None):
 
 
 def main(argv=None):
-    """bioscout plot session_summary SESSION [SESSION ...]   (folders holding session.yaml)"""
+    """bioscout plot session_summary SESSION [SESSION ...] [-j N] [--no-cache]   (folders holding session.yaml)"""
+    from bioscout.plot import session_summary_v2 as _v2
+    return _v2.main(argv)
+
+
+def _main_v1(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
         print(main.__doc__)

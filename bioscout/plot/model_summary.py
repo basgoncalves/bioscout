@@ -78,7 +78,7 @@ def _yaml(session):
 
 
 def _side(cfg):
-    s = cfg.get("implanted_side") or cfg.get("measured_side") or "r"
+    s = cfg.get("implanted_side") or (cfg.get("instrumented_side") or cfg.get("measured_side")) or "r"
     return str(s).strip().lower()[0]
 
 
@@ -266,12 +266,22 @@ def collect(session, its, trials, side, mass):
         params[it] = muscle_params(mp) if mp else {}
         if not mp:
             print(f"[model_summary] {it}: model_scaled not found -- no fibre lengths")
+    # one time window per trial for EVERY iteration (2026-12-01): each engine keeps slightly different
+    # frames (OpenSim IK 6.819-7.531 / SO 6.813-7.523, pyosim 6.830-7.531 for time_range 6.82-7.53), and
+    # normalising each to its own window shifted the curves by ~2 % of the task. Use the overlap.
+    common = {}
+    for t in trials:
+        ws = [w for w in (_window(session, it, t) for it in its) if w]
+        if ws:
+            common[t] = (max(w[0] for w in ws), min(w[1] for w in ws))
     for it in its:
         for t in trials:
             w = _window(session, it, t)
             if not w:
                 continue
-            t0, t1 = w
+            t0, t1 = common.get(t, w)
+            if t1 <= t0:
+                t0, t1 = w
             ik = _f(session, it, t, "external_biomechanics", "joint_angles.mot")
             idf = _f(session, it, t, "external_biomechanics", "inverse_dynamics.sto")
             A = read_table(ik) if ik else {}
@@ -449,14 +459,12 @@ def _metric_panel(a, sc, its, st, metric, joint):
         v = d[d.iteration == it].value.to_numpy()
         if not len(v):
             continue
-        if len(v) >= 3:
-            bp = a.boxplot([v], positions=[k], widths=0.6, patch_artist=True,
-                           medianprops=dict(color="k"), flierprops=dict(ms=2))
-            bp["boxes"][0].set_facecolor(st[it]["color"])
-        else:
-            a.bar(k, v.mean(), 0.6, color=st[it]["color"], edgecolor="k")
-            a.plot([k] * len(v), v, "k.", ms=4)
-            a.text(k, v.mean(), f"{v.mean():.2f}", ha="center", va="bottom", fontsize=8)
+        # always the same mark (2026-12-01): bar = mean, one dot per value (trial, or trial x muscle);
+        # a box for >= 3 values and a bar below made one row mix box plots and bars
+        a.bar(k, v.mean(), 0.6, color=st[it]["color"], edgecolor="k")
+        a.plot([k] * len(v), v, "k.", ms=4)
+        a.text(k, v.mean(), f"{v.mean():.2f}" + (f"\nn={len(v)}" if len(v) > 2 else ""),
+               ha="center", va="bottom", fontsize=8)
     a.set_xticks(range(len(its)))
     a.set_xticklabels([st[i]["label"] for i in its], rotation=30, ha="right", fontsize=8)
 
@@ -832,6 +840,22 @@ def model_summary(session, iterations=None, trials=None, name=None, out_dir=None
     mass = float(cfg.get("body_mass") or 1.0)
     tr = trials or sorted({t for it in its for t in find_trials(session, it)})
     tr = [t for t in tr if any(_window(session, it, t) for it in its)]
+    # only trials every iteration has, over the same window (2026-12-01): one iteration's mean over
+    # {Gehen_01 stance, Gehen_02 full cycle} against another's over {Gehen_01} compared different things
+    if not trials and len(its) > 1:
+        keep, why = [], []
+        for t in tr:
+            w = [_window(session, it, t) for it in its]
+            if any(x is None for x in w):
+                why.append(f"{t} (not run for {', '.join(i for i, x in zip(its, w) if x is None)})")
+            elif max(abs(x[0] - w[0][0]) + abs(x[1] - w[0][1]) for x in w) > 0.1:
+                why.append(f"{t} (different windows: " + ", ".join(f"{i} {x[0]:.2f}-{x[1]:.2f}" for i, x in zip(its, w)) + ")")
+            else:
+                keep.append(t)
+        if why:
+            print("[model_summary] left out, not comparable across the iterations: " + "; ".join(why)
+                  + "  (--trial names them anyway)")
+        tr = keep or tr
     name = name or default_name(its)
     out = out_dir or os.path.join(session, "4_outputs", name)
     os.makedirs(out, exist_ok=True)

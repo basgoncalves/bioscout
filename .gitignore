@@ -110,3 +110,5 @@ docs/_autosummary/
 *.patch
 # local CEINMS copy (the shipped binaries live in bioscout/simulate/ceinms/bin)
 bioscout/utils/ceinms/
+_dbg/
+_stage/

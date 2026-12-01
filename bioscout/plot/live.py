@@ -77,6 +77,40 @@ def _read_state():
         return {"trials": [], "current": None, "step": "", "t": 0}
 
 
+RUN_STALE_S = 2 * 3600          # a run whose last step is older than this is taken as gone (killed, crashed)
+
+
+def _runs(s):
+    """{pid: {current, step, t, trials}} of the commands still running (ended or stale ones dropped)."""
+    now = time.time()
+    return {k: r for k, r in (s.get("runs") or {}).items() if not r.get("ended") and now - float(r.get("t") or 0) < RUN_STALE_S}
+
+
+def _mine(s, **kw):
+    """Update this command's entry (and the top-level 'latest' fields the older pages read)."""
+    runs = _runs(s)
+    me = runs.setdefault(str(os.getpid()), {})
+    me.update(kw, t=time.time())
+    s["runs"] = runs
+    s.update({k: v for k, v in kw.items() if k in ("trials", "current", "step")}, t=time.time())
+
+
+def end():
+    """The command finished: the page stops marking it as running. Never raises."""
+    try:
+        with _STATE_LOCK:
+            s = _read_state()
+            r = (s.get("runs") or {}).get(str(os.getpid()))
+            if r is not None:
+                r["ended"] = True
+                s["runs"] = _runs(s)
+                if s.get("current") == r.get("current"):
+                    s["step"] = ""
+                _write_state(s)
+    except Exception:                                            # noqa: BLE001
+        pass
+
+
 def _write_state(s):
     p = state_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -187,8 +221,8 @@ def begin(trial_paths, label="", verbose=False):
         trials = [os.path.abspath(t) for t in trial_paths if t]
         with _STATE_LOCK:
             s = _read_state()
-            s.update(trials=trials or s.get("trials", []), current=(trials[0] if trials else s.get("current")),
-                     step=label or "", t=time.time())
+            _mine(s, trials=trials or s.get("trials", []), current=(trials[0] if trials else s.get("current")),
+                  step=label or "")
             _write_state(s)
         h = _alive()
         if h and abs(float(h.get("code", 0)) - _code_stamp()) > 1:   # bioscout was updated: restart it
@@ -221,10 +255,10 @@ def step(trial_path, label=""):
         tp = os.path.abspath(trial_path)
         with _STATE_LOCK:
             s = _read_state()
-            tr = s.get("trials") or []
+            tr = list(((s.get("runs") or {}).get(str(os.getpid())) or {}).get("trials") or [])
             if tp not in tr:
                 tr.append(tp)
-            s.update(trials=tr, current=tp, step=label or "", t=time.time())
+            _mine(s, trials=tr, current=tp, step=label or "")
             _write_state(s)
         if not _opened:
             begin([tp], label)
@@ -318,20 +352,26 @@ def _newest(pattern):
     return max(hits, key=os.path.getmtime) if hits else None
 
 
-def collect(trial):
+def collect(trial, cfg=None, contrib=None):
     """{files, mass, emgMap, title, side, stamp} for one trial folder (bioscout layout),
-    with the file names bioscout_web's summaryData() expects."""
+    with the file names bioscout_web's summaryData() expects.
+
+    ``cfg`` (the session.yaml dict, read here when None) and ``contrib`` (the reader of a
+    contributions file, :func:`_contrib` when None) let a caller that goes through many trials
+    of one session parse session.yaml once and bring its own reader (plot/session_summary_v2.py)."""
     from bioscout.simulate import mf_files as mf
     from bioscout.simulate import jra_files as jf
     trial = os.path.abspath(trial)
     ses, it, tn = _session_of(trial)
-    cfg = _cfg(ses)
+    cfg = _cfg(ses) if cfg is None else cfg
     J = os.path.join(trial, jf.DIR)
     eb = os.path.join(trial, "external_biomechanics")
     ex = os.path.join(ses, "2_experimental", tn)
     src = {   # page name -> file on disk
         "joint_angles.mot": os.path.join(eb, "joint_angles.mot"),
         "inverse_dynamics.sto": os.path.join(eb, "inverse_dynamics.sto"),
+        "body_positions.sto": os.path.join(eb, "body_positions.sto"),     # written at IK; the 3D view
+        "body_orientations.sto": os.path.join(eb, "body_orientations.sto"),   # quaternions; with them the bones are drawn
         "ik_marker_errors_all.sto": os.path.join(eb, "_ik_marker_errors_all.sto"),
         "grf.mot": os.path.join(ex, "grf.mot"),
         "emg.mot": os.path.join(ex, "emg.mot"),
@@ -340,7 +380,7 @@ def collect(trial):
                                                                   "_MuscleAnalysis_NormalizedFiberLength.sto"),
     }
     for f in glob.glob(os.path.join(trial, "muscle_analysis", "_MuscleAnalysis_MomentArm_*.sto")):
-        if re.search(r"MomentArm_(hip_flexion|hip_adduction|hip_rotation|knee_angle|ankle_angle|subtalar_angle)_[rl]\.sto$", f):
+        if re.search(r"MomentArm_(hip_flexion|hip_adduction|hip_rotation|knee_angle|knee_adduction|ankle_angle|subtalar_angle)_[rl]\.sto$", f):
             src[os.path.basename(f)] = f
     so = mf.pick(os.path.join(trial, mf.method_dir("so")))
     ce = mf.pick(os.path.join(trial, mf.method_dir("ceinms")))
@@ -396,7 +436,7 @@ def collect(trial):
     for k, v in present.items():
         try:
             if k.endswith("_contrib.sto"):
-                files[k] = _contrib(v)
+                files[k] = (contrib or _contrib)(v)
             else:
                 with open(v, encoding="utf-8", errors="replace") as fh:
                     files[k] = fh.read()
@@ -405,6 +445,15 @@ def collect(trial):
             # contribution panels empty (2026-11-25, missing scipy in that environment)
             print(f"  [summary] {os.path.basename(trial)}: {k} skipped ({type(e).__name__}: {e})")
             skipped.append(k)
+    if "body_orientations.sto" in files:        # the model's bone meshes, thinned (plot/meshpack.py; cached per model)
+        try:
+            from bioscout.plot.model_summary import _model_path
+            from bioscout.plot import meshpack as _mp
+            _m = _model_path(ses, it, cfg)
+            if _m and os.path.isfile(_m):
+                files["model_meshes.json"] = _mp.pack_json(_m, cache_dir=os.path.join(ses, "4_outputs", ".mesh_cache"))
+        except Exception as e:                                   # noqa: BLE001 -- the stick figure is drawn instead
+            print(f"  [summary] {os.path.basename(trial)}: bone meshes skipped ({type(e).__name__}: {e})")
     try:
         mc = _moments_contrib(trial, "so", present.get("SO_StaticOptimization_force.sto"))
         if mc:
@@ -412,7 +461,7 @@ def collect(trial):
     except Exception:                                            # noqa: BLE001
         pass
     emg_map = cfg.get("emg_map") or {}
-    side = str(cfg.get("measured_side") or cfg.get("implanted_side") or "").lower()[:1]
+    side = str((cfg.get("instrumented_side") or cfg.get("measured_side")) or cfg.get("implanted_side") or "").lower()[:1]
     if side not in ("r", "l"):
         sides = [m[-1] for ms in emg_map.values() for m in (ms or []) if re.search(r"_[rl]$", m)]
         side = "l" if sides and sides.count("l") > len(sides) / 2 else "r"
@@ -427,58 +476,186 @@ def collect(trial):
                 sources=sorted(set(present.values()) | set(mom_files)), skipped=skipped)   # for the session-summary cache
 
 
+def _sessions_list(state):
+    """Every session of the project(s) bioscout ran in (simulations/<subject>/<session>), with the iterations and
+    trials that have results: [{path, label, its: {iteration: [trials]}}], the running session first."""
+    import glob
+    cur = state.get("current")
+    seen, out = set(), []
+    runs = list(_runs(state).values())
+    roots = [_session_of(p)[0] for p in ([cur] if cur else []) + [r.get("current") for r in runs if r.get("current")]
+             + list(state.get("trials") or [])]
+    for ses in roots:
+        sims = os.path.dirname(os.path.dirname(ses))
+        for y in [os.path.join(ses, "session.yaml")] + sorted(glob.glob(os.path.join(sims, "*", "*", "session.yaml"))):
+            sd = os.path.dirname(y)
+            if sd in seen or not os.path.isfile(y):
+                continue
+            seen.add(sd)
+            its = {}
+            for eb in sorted(glob.glob(os.path.join(sd, "3_iterations", "*", "*", "external_biomechanics"))):
+                td = os.path.dirname(eb)
+                its.setdefault(os.path.basename(os.path.dirname(td)), []).append(os.path.basename(td))
+            proj = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(sd))))   # <project>/simulations/<subj>/<ses>
+            out.append(dict(path=sd, project=proj, label=f"{proj} · {os.path.basename(os.path.dirname(sd))}/{os.path.basename(sd)}", its=its))
+    return out
+
+
 def _tid(p):
     ses, it, tn = _session_of(p)
     return f"{os.path.basename(os.path.dirname(ses))}/{os.path.basename(ses)}/{it}/{tn}"
 
 
 # ---------------------------------------------------------------- the page ---
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BioScout live</title>
-<style>body{margin:0;font:13px system-ui,Segoe UI,sans-serif;background:#141518;color:#e8e8ea}
-#bar{display:flex;gap:12px;align-items:center;padding:6px 12px;border-bottom:1px solid #33343a;height:38px;box-sizing:border-box}
-select{font:inherit;background:#1c1d21;color:inherit;border:1px solid #33343a;border-radius:6px;padding:2px 6px;max-width:50vw}
-.sub{color:#9a9aa2}iframe{border:0;width:100%;height:calc(100vh - 38px);display:block;background:#141518}
-#wait{padding:40px;color:#9a9aa2}</style></head><body>
-<div id="bar"><b>BioScout live</b><select id="trial"></select>
-<label><input type="checkbox" id="follow" checked> follow the running trial</label><span class="sub" id="st"></span></div>
-<iframe id="f"></iframe>
+PAGE_TRIAL = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BioScout live - one run</title>
+<style>body{margin:0}#livebar{display:flex;gap:12px;align-items:center;padding:5px 14px;font:13px system-ui,Segoe UI,sans-serif;background:#101114;color:#e8e8ea;border-bottom:1px solid #33343a;flex-wrap:wrap}
+#livebar select{font:inherit;background:#1c1d21;color:inherit;border:1px solid #33343a;border-radius:6px;padding:2px 6px;max-width:28vw}
+#livebar select.run{border-color:#e02424;box-shadow:0 0 0 1px #e02424}#livebar a{color:#9ab}#livebar .sub{color:#9a9aa2}
+.rundot{display:inline-block;width:14px;height:14px;border-radius:50%;background:#e02424;animation:runpulse 1.4s infinite;vertical-align:-2px;margin-right:6px}
+@keyframes runpulse{0%{box-shadow:0 0 0 0 rgba(224,36,36,.7)}70%{box-shadow:0 0 0 9px rgba(224,36,36,0)}100%{box-shadow:0 0 0 0 rgba(224,36,36,0)}}
+#wait{padding:40px;color:#9a9aa2;font:14px system-ui}</style>
+<script src="/bs/plotly-2.35.2.min.js"></script></head><body>
+<div id="livebar"><b>BioScout live</b>
+  session <select id="ses"></select> iteration <select id="it"></select> trial <select id="tr"></select>
+  <label><input type="checkbox" id="follow" checked> follow the running run</label><span id="st" class="sub"></span>
+  <span style="flex:1"></span><a href="/project">project view</a> <a href="/">&larr; session view</a></div>
+<div id="host"><div id="wait">waiting for a bioscout command ...</div></div>
 <script type="module">
-import { summaryData, summaryHtml, plotlyInline } from "/bs/summaryhtml.js";
-const sel = document.getElementById("trial"), fol = document.getElementById("follow"),
-      st = document.getElementById("st"), fr = document.getElementById("f");
-const plotly = await plotlyInline();
-let shown = "", page = false, stamp = 0;
-sel.onchange = () => { fol.checked = false; };
-const wait = (msg) => { fr.srcdoc = `<body style="background:#141518;color:#9a9aa2;font:14px system-ui;padding:40px">${msg}</body>`; page = false; };
+import { sessionPageV2 as sessionPage } from "/bs/sessionskin_v2.js";   // sessionhtml.js in the summary_v2 look (2026-12-01)
+const $ = (id) => document.getElementById(id), host = $("host"), st = $("st"), fol = $("follow");
+let L = [], run = null, shown = "", stamp = 0, lastStep = "", lastFetch = 0, busy = false;
+const DOT = "● ";                                     // red dot in the dropdowns = what is running now
+let R = [];                                                // every running command: [{ses, it, trial, step, t}], newest first
+function fill(sel, items, pick, isRun) {
+  const key = items.join("|") + "#" + items.map(isRun).join("");
+  if (sel.dataset.k !== key) { sel.innerHTML = items.map((v) => `<option value="${v}" ${isRun(v) ? 'style="color:#e02424;font-weight:600"' : ""}>${isRun(v) ? DOT : ""}${v}</option>`).join(""); sel.dataset.k = key; }
+  if (pick && items.includes(pick)) sel.value = pick;
+  sel.classList.toggle("run", isRun(sel.value));
+}
+function menus(want) {
+  const S = L.find((x) => x.path === want.ses) || L[0]; if (!S) return null;
+  fill($("ses"), L.map((x) => x.path), S.path, (v) => R.some((r) => r.ses === v));
+  [...$("ses").options].forEach((o) => { const x = L.find((y) => y.path === o.value); if (x) o.textContent = (R.some((r) => r.ses === x.path) ? DOT : "") + x.label; });
+  const its = Object.keys(S.its), it = its.includes(want.it) ? want.it : its[0];
+  fill($("it"), its, it, (v) => R.some((r) => r.ses === S.path && r.it === v));
+  const trs = S.its[it] || [], tr = trs.includes(want.trial) ? want.trial : trs[0];
+  fill($("tr"), trs, tr, (v) => R.some((r) => r.ses === S.path && r.it === it && r.trial === v));
+  return { ses: S.path, it, trial: tr };
+}
+const pick = () => ({ ses: $("ses").value, it: $("it").value, trial: $("tr").value });
+for (const id of ["ses", "it", "tr"]) $(id).onchange = () => { fol.checked = false; const w = menus(pick()); show(w, true); };
+async function show(w, force) {
+  if (!w || !w.it || !w.trial || busy) return;
+  const key = `${w.ses}|${w.it}|${w.trial}`;
+  if (!force && key === shown && Date.now() - lastFetch < 30000 && (run ? run.step : "") === lastStep) return;
+  busy = true; lastFetch = Date.now(); lastStep = run ? run.step : "";
+  try {
+    const d = await (await fetch(`/session?ses=${encodeURIComponent(w.ses)}&it=${encodeURIComponent(w.it)}&trial=${encodeURIComponent(w.trial)}&since=${key === shown ? stamp : 0}`)).json();
+    if (d.error) st.textContent = d.error;
+    else if (!d.unchanged) {
+      stamp = d.stamp; shown = key; d.single = true;
+      d.running = R.filter((r) => r.ses === w.ses);
+      const y = key === shown ? scrollY : 0, root = document.createElement("div"); host.replaceChildren(root);
+      if (!d.trials.length) root.innerHTML = `<div id="wait">${w.it} / ${w.trial}: no results yet -- the page fills in as the steps finish.</div>`;
+      else { await sessionPage(d, root); scrollTo(0, y); }
+    }
+  } catch (e) { st.textContent = "could not read: " + e; }
+  busy = false;
+}
 async function tick() {
   let s;
-  try { s = await (await fetch("/status")).json(); }
+  try { s = await (await fetch("/status")).json(); L = await (await fetch("/sessions")).json(); }
   catch { st.textContent = "server stopped -- the page shows the last results"; return setTimeout(tick, 10000); }
-  const ids = s.trials.map((t) => t.id);
-  if (sel.options.length !== ids.length || [...sel.options].some((o, i) => o.value !== ids[i]))
-    sel.innerHTML = ids.map((id) => `<option value="${id}">${id}</option>`).join("");
-  const want = (fol.checked && s.current) ? s.current : (sel.value || s.current || ids[0]);
-  if (want && sel.value !== want) sel.value = want;
-  const age = s.t ? Math.round(Date.now() / 1000 - s.t) : null;
-  st.textContent = s.step ? `running: ${s.step} (${age}s ago)` : "";
-  if (want) {
-    try {
-      const d = await (await fetch(`/data?trial=${encodeURIComponent(want)}&since=${want === shown ? stamp : 0}`)).json();
-      if (!d.unchanged) {
-        const D = summaryData(d.files || {}, { mass: d.mass, emgMap: d.emgMap, measuredSide: d.side, emgQuality: d.emgQuality });
-        if (!D) wait(`${d.title || want}: no inverse kinematics yet -- the page fills in as the steps finish.`);
-        else if (want !== shown || !page) { fr.srcdoc = summaryHtml(D, { title: d.title, side: d.side, plotly }); page = true; }
-        else fr.contentWindow && fr.contentWindow.postMessage({ type: "bioscout-summary", D, title: d.title }, "*");
-        shown = want; stamp = d.stamp;
-        // keep <trial>/summary.html (self-contained, Plotly inline) in step with what is shown
-        if (D) fetch(`/save?trial=${encodeURIComponent(want)}`, { method: "POST",
-          body: summaryHtml(D, { title: d.title, side: d.side, plotly }) }).catch(() => {});
-      }
-    } catch (e) { st.textContent = "could not read " + want + ": " + e; }
-  } else wait("waiting for a bioscout command ...");
+  R = s.runs || []; run = R[0] || null;
+  const now = Date.now() / 1000;
+  st.innerHTML = R.length ? R.map((r) => `<span class="rundot"></span>${(L.find((x) => x.path === r.ses) || { label: "" }).label} · <b>${r.it}</b> · ${r.trial} · ${r.step} (${Math.round(now - r.t)}s ago)`).join(" &nbsp; ") : "idle";
+  const w = menus(fol.checked && run ? run : (shown ? pick() : (run || {})));
+  await show(w, false);
   setTimeout(tick, 3000);
 }
 tick();
+</script></body></html>"""
+
+
+# The live page (2026-12-01): the SESSION summary (summary_web/sessionhtml.js) of the session that is running, rebuilt
+# whenever a step finishes; a red dot in the table marks the iteration running now. The older one-trial view is at /trial.
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BioScout live</title>
+<style>body{margin:0}#livebar{display:flex;gap:12px;align-items:center;padding:5px 14px;font:13px system-ui,Segoe UI,sans-serif;background:#101114;color:#e8e8ea;border-bottom:1px solid #33343a;flex-wrap:wrap}
+#livebar select{font:inherit;background:#1c1d21;color:inherit;border:1px solid #33343a;border-radius:6px;padding:2px 6px;max-width:40vw}
+#livebar select.run{border-color:#e02424;box-shadow:0 0 0 1px #e02424}#livebar a{color:#9ab}#livebar .sub{color:#9a9aa2}
+.rundot{display:inline-block;width:14px;height:14px;border-radius:50%;background:#e02424;box-shadow:0 0 0 0 rgba(224,36,36,.7);animation:runpulse 1.4s infinite;vertical-align:-2px;margin-right:6px}
+@keyframes runpulse{0%{box-shadow:0 0 0 0 rgba(224,36,36,.7)}70%{box-shadow:0 0 0 9px rgba(224,36,36,0)}100%{box-shadow:0 0 0 0 rgba(224,36,36,0)}}
+#wait{padding:40px;color:#9a9aa2;font:14px system-ui}</style>
+<script src="/bs/plotly-2.35.2.min.js"></script></head><body>
+<div id="livebar"><b>BioScout live</b> session <select id="ses"></select>
+<label><input type="checkbox" id="follow" checked> follow the running command</label><span id="st" class="sub">connecting ...</span><span style="flex:1"></span><a href="/project" title="every session of the project">project view</a> <a href="/trial" title="one run at a time">single run view</a></div>
+<div id="host"><div id="wait">waiting for a bioscout command ...</div></div>
+<script type="module">
+import { sessionPageV2 as sessionPage } from "/bs/sessionskin_v2.js";   // sessionhtml.js in the summary_v2 look (2026-12-01)
+const $ = (id) => document.getElementById(id), st = $("st"), host = $("host"), sel = $("ses"), fol = $("follow");
+let stamp = 0, api = null, shown = "", lastKey = "", lastFetch = 0, busy = false, L = [], R = [];
+sel.onchange = () => { fol.checked = false; lastKey = ""; tick0(); };
+function menu(want) {
+  const runSes = new Set(R.map((r) => r.ses)), key = L.map((x) => x.path + (runSes.has(x.path) ? "*" : "")).join("|");
+  if (sel.dataset.k !== key) { sel.innerHTML = L.map((x) => `<option value="${x.path}" ${runSes.has(x.path) ? 'style="color:#e02424;font-weight:600"' : ""}>${runSes.has(x.path) ? "● " : ""}${x.label}</option>`).join(""); sel.dataset.k = key; }
+  if (want && L.some((x) => x.path === want)) sel.value = want;
+  sel.classList.toggle("run", runSes.has(sel.value));
+  return sel.value;
+}
+async function tick0() {
+  let s;
+  try { s = await (await fetch("/status")).json(); L = await (await fetch("/sessions")).json(); }
+  catch { st.textContent = "server stopped -- the page shows the last results"; return false; }
+  R = s.runs || [];
+  const _q = new URLSearchParams(location.search).get("ses");            // /?ses=<path> (links from the project view)
+  if (_q && !sel.dataset.q) { sel.dataset.q = "1"; fol.checked = false; }
+  const ses = menu(fol.checked && R.length ? R[0].ses : (sel.value || _q || (R[0] || {}).ses));
+  const here = R.filter((r) => r.ses === ses), now = Date.now() / 1000;
+  st.innerHTML = R.length ? R.map((r) => `<span class="rundot"></span>${(L.find((x) => x.path === r.ses) || { label: "" }).label} · <b>${r.it}</b> · ${r.step} (${Math.round(now - r.t)}s ago)`).join(" &nbsp; ")
+    : "idle -- no bioscout command running";
+  if (api && api.setRunning) api.setRunning(here);
+  // re-read when this session's running step changes or another session is picked, else every 30 s
+  const key = ses + "|" + here.map((r) => r.it + r.trial + r.step).join(";");
+  if (ses && !busy && (key !== lastKey || Date.now() - lastFetch > 30000)) {
+    busy = true; lastKey = key; lastFetch = Date.now();
+    try {
+      const d = await (await fetch(`/session?ses=${encodeURIComponent(ses)}&since=${ses === shown ? stamp : 0}`)).json();
+      if (d.error) st.textContent = d.error;
+      else if (!d.unchanged) {
+        const y = ses === shown ? scrollY : 0; stamp = d.stamp; shown = ses; d.running = here;
+        const root = document.createElement("div"); host.replaceChildren(root);           // a fresh root each time: no doubled event handlers
+        if (!d.trials.length) root.innerHTML = `<div id="wait">${d.title}: no results yet -- the page fills in as the steps finish.</div>`;
+        else { api = await sessionPage(d, root); scrollTo(0, y); }
+      }
+    } catch (e) { st.textContent = "could not read the session: " + e; }
+    busy = false;
+  }
+  return true;
+}
+async function tick() { const ok = await tick0(); setTimeout(tick, ok ? 3000 : 10000); }
+tick();
+</script></body></html>"""
+
+
+PAGE_PROJECT = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BioScout live - project</title>
+<style>body{margin:0}#livebar{display:flex;gap:12px;align-items:center;padding:5px 14px;font:13px system-ui,Segoe UI,sans-serif;background:#101114;color:#e8e8ea;border-bottom:1px solid #33343a}
+#livebar select{font:inherit;background:#1c1d21;color:inherit;border:1px solid #33343a;border-radius:6px;padding:2px 6px}#livebar a{color:#9ab}</style>
+<script src="/bs/plotly-2.35.2.min.js"></script></head><body>
+<div id="livebar"><b>BioScout live</b> project <select id="proj"></select><button id="re">refresh</button><span style="flex:1"></span><a href="/">session view</a><a href="/trial">single run view</a></div>
+<div id="host"><p style="padding:40px;color:#888;font:14px system-ui">reading the project ...</p></div>
+<script type="module">
+import { projectPageV2 as projectPage } from "/bs/sessionskin_v2.js";   // sessionhtml.js in the session summary's look
+const sel = document.getElementById("proj"), host = document.getElementById("host");
+async function load(p) {
+  host.innerHTML = '<p style="padding:40px;color:#888;font:14px system-ui">reading the project (every session) ...</p>';
+  const d = await (await fetch("/projectdata?proj=" + encodeURIComponent(p || ""))).json();
+  if (d.error) { host.innerHTML = `<p style="padding:40px;color:#b00">${d.error}</p>`; return; }
+  sel.innerHTML = d.projects.map((x) => `<option value="${x}">${x.split(/[\\/]/).pop()}</option>`).join("");
+  const cur = d.projects.find((x) => x.split(/[\\/]/).pop() === d.title); if (cur) sel.value = cur;
+  const root = document.createElement("div"); host.replaceChildren(root); await projectPage(d, root);
+}
+sel.onchange = () => load(sel.value); document.getElementById("re").onclick = () => load(sel.value);
+load(new URLSearchParams(location.search).get("proj") || "");
 </script></body></html>"""
 
 
@@ -525,14 +702,70 @@ class _H(BaseHTTPRequestHandler):
             return None
         if u.path in ("/", "/index.html"):
             return self._send(200, PAGE, "text/html; charset=utf-8")
+        if u.path == "/trial":
+            return self._send(200, PAGE_TRIAL, "text/html; charset=utf-8")
+        if u.path == "/project":
+            return self._send(200, PAGE_PROJECT, "text/html; charset=utf-8")
+        if u.path == "/projectdata":                            # a project of the running command(s): every session
+            S.last_poll = time.time()
+            want = (parse_qs(u.query).get("proj") or [""])[0]
+            projs = {os.path.dirname(os.path.dirname(os.path.dirname(x["path"]))) for x in _sessions_list(_read_state())}
+            if want not in projs:
+                want = next(iter(sorted(projs)), "")
+            if not want:
+                return self._send(200, json.dumps({"error": "no bioscout command has run yet"}))
+            try:
+                from bioscout.plot.project_summary import collect_project
+                with S.ses_lock:
+                    d = collect_project(want)
+                for x in d["sessions"]:
+                    x["href"] = "/?ses=" + x.pop("path")
+                d["projects"] = sorted(projs)
+                return self._send(200, json.dumps(d))
+            except Exception as e:                               # noqa: BLE001
+                return self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}))
+        if u.path == "/session":                                # the running session, as <session>/summary.html gets it
+            S.last_poll = time.time()
+            s = _read_state()
+            cur = s.get("current") or next(iter(s.get("trials") or []), None)
+            q = parse_qs(u.query)
+            want, it, tr = [(q.get(k) or [""])[0] for k in ("ses", "it", "trial")]
+            if not cur and not want:
+                return self._send(200, json.dumps({"error": "no bioscout command has run yet"}))
+            try:
+                import zlib
+                from bioscout.plot.session_summary import collect_session
+                rr = sorted(_runs(s).values(), key=lambda r: -float(r.get("t") or 0))
+                ses = _session_of(rr[0]["current"])[0] if rr and rr[0].get("current") else (_session_of(cur)[0] if cur else "")
+                if want:                                        # a session of the list (/sessions) only
+                    ok = {x["path"] for x in _sessions_list(s)}
+                    if want not in ok:
+                        return self._send(200, json.dumps({"error": "unknown session"}))
+                    ses = want
+                with S.ses_lock:                                # one read at a time (per-trial cache on disk makes repeats cheap)
+                    d = collect_session(ses, only=(it, tr) if it and tr else None)
+                stamp = zlib.crc32("|".join(f"{t['it']}/{t['trial']}:{len(t['r'])}:{t['r'][:32]}{t['r'][-32:]}"
+                                            for t in d["trials"]).encode()) + 1
+                since = float((parse_qs(u.query).get("since") or ["0"])[0] or 0)
+                if since and since == stamp:
+                    return self._send(200, json.dumps({"unchanged": True}))
+                d["stamp"] = stamp
+                return self._send(200, json.dumps(d))
+            except Exception as e:                               # noqa: BLE001
+                return self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}))
+        if u.path == "/sessions":                               # what the single-run view's dropdowns offer
+            return self._send(200, json.dumps(_sessions_list(_read_state())))
         if u.path == "/status":
             S.last_poll = time.time()
             s = _read_state()
             trials = [dict(id=_tid(p), path=p) for p in s.get("trials", []) if os.path.isdir(p)]
             S.paths = {t["id"]: t["path"] for t in trials}
             cur = s.get("current")
+            runs = [dict(ses=_session_of(r["current"])[0], it=_session_of(r["current"])[1], trial=_session_of(r["current"])[2],
+                         step=r.get("step", ""), t=r.get("t", 0)) for r in _runs(s).values() if r.get("current")]
+            runs.sort(key=lambda r: -r["t"])
             return self._send(200, json.dumps(dict(trials=trials, current=_tid(cur) if cur else None,
-                                                   step=s.get("step", ""), t=s.get("t", 0))))
+                                                   step=s.get("step", ""), t=s.get("t", 0), runs=runs)))
         if u.path == "/data":
             q = parse_qs(u.query)
             p = S.paths.get((q.get("trial") or [""])[0])
@@ -580,6 +813,7 @@ def serve():
     web = SUMMARY_WEB
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), _H)
     httpd.web, httpd.paths, httpd.cache = web, {}, {}
+    httpd.ses_lock = threading.Lock()
     httpd.last_poll, httpd.started, httpd.code = 0.0, time.time(), _code_stamp()
 
     def watchdog():

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ast
 import io
+import os
 import contextlib
 import sys
 import unittest
@@ -56,39 +57,50 @@ class TestParser(unittest.TestCase):
             cli.route(["frobnicate"])
         self.assertNotEqual(cm.exception.code, 0)
 
-    def test_simulate_shows_help_when_given_no_action(self):
-        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
-            cli.route(["simulate"])
-        self.assertEqual(cm.exception.code, 0)
+    def test_simulate_shows_help_when_given_nothing(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.route(["simulate"]), ("exit", 0))
+        self.assertIn("SESSION [STAGE ...]", out.getvalue())
 
-    def test_simulate_actions_parse(self):
-        """simulate is direct-dispatched (Session() -> Iteration.run), not
-        translated to a legacy flag -- there is no flat-flag equivalent of a
-        single stage. Pin the argparse shape instead of the (nonexistent)
-        legacy argv."""
-        p = cli.build_parser()
-        for action in ("exbiomec", "ma", "so", "mew", "ceinms"):
-            ns = p.parse_args(["simulate", action, "some/session",
-                               "--iteration", "gpk", "--trial", "Walk01,Walk02",
-                               "--replace"])
-            self.assertEqual(ns.verb, "simulate")
-            self.assertEqual(ns.action, action)
-            self.assertEqual(ns.path, "some/session")
-            self.assertEqual(ns.iteration, "gpk")
-            self.assertEqual(ns.trial, "Walk01,Walk02")
-            self.assertTrue(ns.replace)
+    def test_simulate_one_form_session_then_stages(self):
+        """`simulate SESSION [STAGE ...] [options]`: one parser, stages and options in any order."""
+        p = cli._simulate_parser()
+        for argv in (["some/session", "ma", "so", "--iteration", "gpk", "--trial", "Walk01,Walk02", "--replace"],
+                     ["some/session", "--iteration", "gpk", "ma", "--replace", "so", "--trial", "Walk01,Walk02"]):
+            ns = p.parse_intermixed_args(argv)
+            self.assertEqual(ns.words, ["some/session", "ma", "so"])
+            self.assertEqual((ns.iteration, ns.trial, ns.replace), ("gpk", "Walk01,Walk02", True))
 
     def test_simulate_defaults(self):
-        p = cli.build_parser()
-        ns = p.parse_args(["simulate", "so", "some/session"])
+        ns = cli._simulate_parser().parse_intermixed_args(["some/session"])
+        self.assertEqual(ns.words, ["some/session"])        # no stage = cli.SIM_DEFAULT
         self.assertIsNone(ns.iteration)
         self.assertIsNone(ns.trial)
         self.assertFalse(ns.replace)
+        self.assertEqual(cli.SIM_DEFAULT, ("scale", "exbiomec", "ma", "so"))
 
-    def test_simulate_needs_a_session_path(self):
-        p = cli.build_parser()
-        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            p.parse_args(["simulate", "ma"])
+    def test_simulate_rejects_unknown_stage_and_missing_session(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.route(["simulate", d, "soo"]), ("exit", 2))
+            self.assertIn("did you mean 'so'", err.getvalue())
+            self.assertEqual(cli.route(["simulate", d, "so"]), ("exit", 2))      # no session.yaml
+            self.assertEqual(cli.route(["simulate", "ma"]), ("exit", 2))         # a stage, no session
+
+    def test_simulate_stage_option_needs_its_stage(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()) as err:
+            open(os.path.join(d, "session.yaml"), "w").close()
+            self.assertEqual(cli.route(["simulate", d, "so", "--calibrate"]), ("exit", 2))
+            self.assertIn("'ceinms' stage", err.getvalue())
+
+    def test_pick_wildcards(self):
+        known = ["gpk_v4_020", "gpk_v4_020b", "gpk_v4_020c", "catelli_v4"]
+        self.assertIsNone(cli._pick(None, known, "iteration"))
+        self.assertEqual(cli._pick("catelli_v4,gpk_v4_020?", known, "iteration"),
+                         ["catelli_v4", "gpk_v4_020b", "gpk_v4_020c"])
+        with self.assertRaises(ValueError):
+            cli._pick("nope*", known, "iteration")
 
 
 class TestRestructureStages1to4(unittest.TestCase):
@@ -240,7 +252,7 @@ class TestLegacyHint(unittest.TestCase):
 
     def test_silent_for_unmapped_and_new_style(self):
         self.assertIsNone(cli.legacy_hint(["--REPLACE"]))
-        self.assertIsNone(cli.legacy_hint(["simulate", "so", "some/session"]))
+        self.assertIsNone(cli.legacy_hint(["simulate", "some/session", "so"]))
         self.assertIsNone(cli.legacy_hint([]))
 
     def test_handles_equals_form(self):
