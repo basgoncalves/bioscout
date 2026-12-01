@@ -16,7 +16,7 @@ belongs in it except sensible defaults.
 | `geometry.py` | osim2febio: every `<Mesh>` of an .osim -> body frame (scale_factors + PhysicalOffsetFrames), pymeshfix repair per connected piece, Botsch isotropic remesh (gpytoolbox), Taubin smooth, TetGen. Writes `<model dir>/geometry_febio/<part>.stl / _tet.vtu / .feb` + `manifest.json`, `report.csv`. CLI: `bioscout model febio-geometry MODEL.osim --tet [--bodies ..] [--edge-map fem_cond.vtp=0.0012 ..]` |
 | `knee_contact.py` | implant-only model: rigid femoral component (GPK `fem_cond.vtp`) on deformable UHMWPE insert (upper piece of GPK `tib_plat.vtp`; lower piece = tray+stem). Pose from GPK `Lerner_knee_<side>` splines in the .osim; femur then *settled* (AP/ML grid search to lowest seat, then bisection seat, -0.02 mm interference so contact is active at iteration 1). Load = in vivo force via `LoadMap` (`frame: orthoload` default: +x lateral, +y ant, +z sup, Fz<0 compression; or `tibia`). FEBio 4 .feb writer, run, post (pressure map, area, medial fraction, von Mises, principal strain). `pick_instants`: heel_strike, peak1, midstance, peak2, toe_off inside the longest run of |F| > 30 % max. |
 | `bone_model.py` | elastic bone model: distal femur + proximal tibia segments (120 mm), cortical shell 3 mm 17 GPa / trabecular 0.5 GPa, box-cut fill under the femoral component (trabecular), CoCr component, Ti tray, UHMWPE insert; tied-elastic interfaces; rigid loading cap on the femur top (reference point placed **above the insert centre** so the force line passes through the knee); distal tibia fixed. Stats only within `roi_mm` (60) of the knee centre. |
-| `stage.py` | `bioscout simulate febio <session> --iteration X --trial Y [--instants a,b] [--bones] [--replace]`. Finds febio4 (FEBio Studio install under `C:/Program Files/FEBio*/bin`). Implant model -> `<trial>/febio/`, bone model -> `<trial>/febio_bone/`; per instant `model.feb/.log/.xplt`, `contact_pressure.png`, `summary.json`; per trial `summary.csv`, `febio.log`. session.yaml `febio:` block documented in the module docstring (exe, model, load_file, load_frame, load_columns, instants, free_varus, use_ik_adduction, model_type, bone{...}). |
+| `stage.py` | `bioscout simulate <session> febio --iteration X --trial Y [--instants a,b] [--bones] [--replace]`. Finds febio4 (FEBio Studio install under `C:/Program Files/FEBio*/bin`). Implant model -> `<trial>/febio/`, bone model -> `<trial>/febio_bone/`; per instant `model.feb/.log/.xplt`, `contact_pressure.png`, `summary.json`; per trial `summary.csv`, `febio.log`. session.yaml `febio:` block documented in the module docstring (exe, model, load_file, load_frame, load_columns, instants, free_varus, use_ik_adduction, model_type, bone{...}). |
 | `cli.py` | `simulate febio` action (+ `--instants`, `--bones`), `model febio-geometry` forwarding, new top-level verb `open` (`bioscout open FILE` / `bioscout -open FILE`: .xplt/.feb -> FEBio Studio, else OS default). `__main__.py` maps `-open` -> `open`. |
 
 Geometry folders on Bas's disk: `Charite_Data/models/generic/GPK/geometry_febio` (all
@@ -70,9 +70,9 @@ bones, 1.2 mm contact parts) and `geometry_febio_bone_2.5mm` (built by `--bones`
 ```bash
 conda activate msk311   # pip install pyvista pymeshfix gpytoolbox tetgen (done once)
 cd /c/Users/Basilio/ucloud/Charite_Data
-bioscout simulate febio tests/_data/simulations/K2L/11_03_24 \
+bioscout simulate tests/_data/simulations/K2L/11_03_24 febio \
   --iteration gpkv4_handsfield_pct50 --trial Gehen_01 --instants peak1          # implant
-bioscout simulate febio tests/_data/simulations/K2L/11_03_24 \
+bioscout simulate tests/_data/simulations/K2L/11_03_24 febio \
   --iteration gpkv4_handsfield_pct50 --trial Gehen_01 --instants peak1 --bones  # bone
 bioscout open tests/_data/simulations/K2L/11_03_24/3_iterations/gpkv4_handsfield_pct50/Gehen_01/febio_bone/peak1/model.xplt
 ```

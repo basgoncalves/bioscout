@@ -103,7 +103,7 @@ Details: `dev/v4_020/README.md`. Script: `make_020.py` (`python make_020.py in.o
 ## Next steps
 
 1. **Run and validate 020:**
-   - `bioscout simulate exbiomec / ma / so $S --iteration gpk_v4_020`
+   - `bioscout simulate $S exbiomec ma so --iteration gpk_v4_020`
    - `mew ... --out-name so_like_jcf10_r1 --max-reserve 1`
    - run the moment-arm check
    - compare with 019f_k1 on the trial and session pages

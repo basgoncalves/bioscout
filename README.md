@@ -18,14 +18,6 @@ see <a href="https://github.com/basgoncalves/bioscout/blob/main/LICENSE">License
 
 ---
 
-## Why BioScout
-
-Getting from a motion-capture session to a defensible muscle-force number takes a
-dozen tools that do not agree on where files live. A typical study ends up with
-one folder per attempt, paths hard-coded into scripts, and no way to answer the
-question the study is actually about: **does this modelling choice change the
-answer?**
-
 BioScout is built around that question. A **session** owns its raw captures once.
 On top of it you define as many model **iterations** as you want to compare —
 a generically scaled model, an MRI-personalised one, one with tuned moment arms —
@@ -144,7 +136,7 @@ bioscout                 the verb list
 bioscout help [VERB]     the verb list, or one verb's detail
 bioscout init            create a project: folders, models, templates, project.yaml
 bioscout model           check / edit / compare / tune-ma / validate / scale / tps
-bioscout simulate        run an OpenSim/CEINMS stage on a session (or mrs)
+bioscout simulate        run the pipeline, or named stages, on a session: simulate SESSION [STAGE ...]
 bioscout session         new / export / classify / ingest / reset
 bioscout plot            figures, summaries, Collings ranking, JCF direction
 bioscout utils           env / install / md2pdf / pylance
@@ -156,7 +148,7 @@ OpenSim import — so it still answers on a machine where the environment is
 half-built, which is when you need it most.
 
 ```bash
-bioscout simulate so simulations/023/pre --replace
+bioscout simulate simulations/023/pre so --replace
 bioscout session new simulations/022/pre        # opens a dialog
 bioscout model check models --strict
 bioscout plot --list
@@ -494,8 +486,8 @@ C:/…/Powerlifiting/c3dfiles/25_03_31/Walking_02.c3d
    from each c3d, then `simulate` runs a stage:
    ```bash
    bioscout session export simulations/Athlete_04/25_03_31
-   bioscout simulate so simulations/Athlete_04/25_03_31 --replace
-   bioscout simulate ceinms simulations/Athlete_04/25_03_31 --replace
+   bioscout simulate simulations/Athlete_04/25_03_31 so --replace
+   bioscout simulate simulations/Athlete_04/25_03_31 ceinms --replace
    ```
 
 (`session ingest` is also available on the Python API as `session.ingest_c3d(source=…)`.)
@@ -521,16 +513,16 @@ C:/…/Powerlifiting/c3dfiles/25_03_31/Walking_02.c3d
 
 ```bash
 cd /path/to/my_project
-bioscout simulate exbiomec simulations/Athlete_03_Cateli/25_03_31   # IK -> ID -> MA
-bioscout simulate so simulations/Athlete_03_Cateli/25_03_31         # SO -> moments -> JRA
-bioscout simulate ceinms simulations/Athlete_03_Cateli/25_03_31     # calibrate -> execute -> JRA
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 exbiomec   # IK -> ID -> MA
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 so         # SO -> moments -> JRA
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 ceinms     # calibrate -> execute -> JRA
 ```
 
 Restrict scope or force a rebuild:
 
 ```bash
-bioscout simulate so simulations/Athlete_03_Cateli/25_03_31 --trial Walking_02
-bioscout simulate so simulations/Athlete_03_Cateli/25_03_31 --replace   # overwrite existing outputs
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 so --trial Walking_02
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 so --replace   # overwrite existing outputs
 ```
 
 `--trial` accepts a comma-separated list; `--iteration` restricts to one model
@@ -897,12 +889,12 @@ bioscout session reset --trial Walking_02 --raw      # prune inputs/ to just the
 
 # reset-then-run is two commands now: reset, then simulate the stage(s) needed
 bioscout session reset --session 25_03_31 --trial Walking_02
-bioscout simulate so simulations/Athlete_03_Cateli/25_03_31 --trial Walking_02 --replace
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 so --trial Walking_02 --replace
 
 # add `session export` first to also regenerate inputs/ (markers/GRF/EMG) from the C3D
 bioscout session reset --session 25_03_31 --trial Walking_02
 bioscout session export simulations/Athlete_03_Cateli/25_03_31
-bioscout simulate so simulations/Athlete_03_Cateli/25_03_31 --trial Walking_02 --replace
+bioscout simulate simulations/Athlete_03_Cateli/25_03_31 so --trial Walking_02 --replace
 ```
 
 When scoped to a trial, sibling trials and session-level files are left
