@@ -1148,7 +1148,7 @@ def _measured_for(sto):
             import yaml
             with open(y, encoding="utf-8") as fh:
                 c = yaml.safe_load(fh) or {}
-            side = str(c.get("measured_side") or c.get("implanted_side") or "r").lower()[:1]
+            side = str((c.get("instrumented_side") or c.get("measured_side")) or c.get("implanted_side") or "r").lower()[:1]
         return load_measured_jcf(f, side=side)
     except Exception:                                    # noqa: BLE001
         return None

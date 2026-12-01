@@ -468,7 +468,9 @@ def scale_model(generic_opensim_model_path, static_trc_path, scaled_model_path, 
                 _t = open(_setup_out, "rb").read().decode("utf-8", "surrogateescape")
                 _t = re.sub(r"<model_file>[^<]*" + re.escape(os.path.basename(generic_for_scaling))
                             + r"</model_file>",
-                            "<model_file>" + os.path.abspath(generic_opensim_model_path)
+                            # a function, not a string: a Windows path ("C:\\Users") in a
+                            # replacement STRING is read as the regex escape \U -> error
+                            lambda _m: "<model_file>" + os.path.abspath(generic_opensim_model_path)
                             + "</model_file>", _t)
                 open(_setup_out, "wb").write(_t.encode("utf-8", "surrogateescape"))
             for _src in _keep:

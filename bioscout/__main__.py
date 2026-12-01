@@ -595,7 +595,7 @@ if getattr(args, 'ingest_c3d', None):
           f"in simulations/{_subj}/{_sess}: {_made}")
     print(f"  models dir: {_mdl}  (put the scaled .osim here)")
     print(f"  next: add the subject to settings.py 'subjects', then\n"
-          f"        bioscout session export {_sim_sess}   # then: bioscout simulate exbiomec {_sim_sess}")
+          f"        bioscout session export {_sim_sess}   # then: bioscout simulate {_sim_sess} exbiomec")
     sys.exit(0)
 
 if getattr(args, 'reset', False):

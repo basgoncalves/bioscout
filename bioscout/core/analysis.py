@@ -913,8 +913,11 @@ def _force_load_helper(utils, name):
         mod = importlib.import_module(target)
     except Exception:
         if name == "openSim":
-            print(f"[bioscout] could not load '{name}' ({target}) — traceback:")
-            traceback.print_exc()
+            # one line: a pyosim iteration never needs it, and an OpenSim step that does
+            # fails with its own clear error; the traceback only goes to the log
+            _e = sys.exc_info()[1]
+            print(f"[bioscout] OpenSim not available in this Python ({sys.executable}): "
+                  f"{type(_e).__name__}: {_e} -- OpenSim iterations will fail; activate the bioscout env")
         return
     setattr(utils, name, mod)
     sys.modules.setdefault(name, mod)
@@ -3642,6 +3645,16 @@ class Analyse:
         except Exception as e:
             self._log(f'[Error] during Inverse Kinematics: {e}')
             raise  # propagate so _run_step logs it to the batch logger
+        # body origins in ground, beside the joint angles (3D view of the summary pages): kinematics
+        # only, so written here by this iteration's engine -- not by inverse dynamics. pyosim's
+        # run_ik writes it itself.
+        if not self._is_pyosim():
+            try:
+                _ikp = os.path.join(self.path, self.ik)
+                _os.write_body_positions(self.model_dir, _ikp,
+                                         os.path.join(os.path.dirname(_ikp), "body_positions.sto"))
+            except Exception as e:
+                self._log(f'[Warning] body positions not written: {e}')
         
         # Marker errors only — the joint-angle figure is now produced together
         # with moments by plot_kin_mom_summary() in run_id().
@@ -3732,17 +3745,43 @@ class Analyse:
             return
 
         _os = self._get_openSim()
+        # trial `side: r|l` (session.yaml) = the side of interest: MA only for that leg's
+        # coordinates and muscles (~half the work); `both` keeps every leg (2026-12-01)
+        _sd = self._side_of_interest()
+        _kw = {}
+        if _sd and self._is_pyosim():
+            _kw["side"] = _sd                       # pyosim picks that leg's coordinates from the model itself
+        elif _sd:
+            # OpenSim's run_ma keeps only the names the model has (others are ignored)
+            _kw["coordinates"] = [f"{c}_{_sd}" for c in ("hip_flexion", "hip_adduction", "hip_rotation",
+                                                         "knee_angle", "knee_adduction", "ankle_angle",
+                                                         "subtalar_angle")]
+            _kw["muscles"] = [m for m in self.get_muscle_list() if m.endswith(f"_{_sd}")]
+            self._log(f'[MA] side of interest: {_sd} only', terminal=True)
         try:
             _os.run_ma(osim_modelPath=self.model_dir,
                         ik_output=os.path.join(self.path, self.ik),
                         grf_xml=os.path.join(self.path, self.setup_grf),
-                        results_dir=os.path.join(self.path, self.ma))
+                        results_dir=os.path.join(self.path, self.ma), **_kw)
+            if _sd:      # the other leg's files of an earlier both-legs run are stale now: remove them
+                import glob as _glob
+                _o = "l" if _sd == "r" else "r"
+                for _f in _glob.glob(os.path.join(self.path, self.ma, f"_MuscleAnalysis_Moment*_{_o}.sto")):
+                    try:
+                        os.remove(_f)
+                    except OSError:
+                        pass
             _ma_abs = os.path.abspath(os.path.join(self.path, self.ma))
             self._log(f'[MA] done -> {os.path.basename(_ma_abs)}/', terminal=True)
         except Exception as e:
             self._log(f'[Error] during Muscle Analysis: {e}')
             raise
     
+    def _side_of_interest(self):
+        """'r' / 'l' when the trial's session.yaml `side` names one leg, else None (both)."""
+        s = str(getattr(self, "side", "") or "").strip().lower()
+        return s[0] if s[:1] in ("r", "l") and not s.startswith("both") else None
+
     def run_so(self, replace=None, update_actuators=True):
         self._set_replace(replace)
         os.makedirs(self.path, exist_ok=True); os.chdir(self.path)
@@ -5368,9 +5407,10 @@ class Analyse:
         # BOTH sides: the JRA output already carries every joint, so the second
         # side is free (no extra runs) — and the instrumented/injured limb is
         # not always the right one. Keys are "<joint>_<side>".
+        _soi = self._side_of_interest()
         try:
             jcols = {}
-            for _sd in ("r", "l"):
+            for _sd in ((_soi,) if _soi else ("r", "l")):   # trial side: r|l -> only that leg's joints
                 for _j, _cc in _u.settings.BatchSettings.JRA_COLUMNS(_subject, _sd).items():
                     jcols[f"{_j}_{_sd}"] = _cc
         except Exception as e:
@@ -5432,6 +5472,15 @@ class Analyse:
                     _fp = self.forward_paths()
                     _ik = ((_fp["cmc_kinematics_rs"] if os.path.isfile(_fp["cmc_kinematics_rs"])
                             else _fp["cmc_kinematics"]) if t == "cmc" else self.ik)
+                    if _soi and groups is None and not per_muscle:
+                        # side of interest: the other leg's muscles are ONE source, not ~12 groups
+                        # (each group is a JointReaction run); the sum still closes
+                        _oth = "l" if _soi == "r" else "r"
+                        _all = _jc.model_muscles(self.model_dir)
+                        _cfg_g = getattr(_u.settings.BatchSettings, "MUSCLE_GROUPS", {}) or {}
+                        groups = {k: v for k, v in _cfg_g.items()
+                                  if not all(str(m).endswith(f"_{_oth}") for m in v)}
+                        groups[f"{_oth.upper()} leg muscles (contralateral)"] = [m for m in _all if m.endswith(f"_{_oth}")]
                     df = _jc.decompose(
                         model_path=self.model_dir, ik_file=_ik, grf_xml=self.setup_grf,
                         forces_file=forces, out_dir=work, jra_columns=jcols,

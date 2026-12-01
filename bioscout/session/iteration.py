@@ -9,6 +9,7 @@ calibration, plots.
 from __future__ import annotations
 
 import os
+import re
 from bioscout.utils.shared import quiet_run as _quiet_run
 import glob
 import shutil
@@ -101,6 +102,15 @@ STEP_LOGS = {
 }
 
 
+#: (trial folder, step log) whose "time range ... out.log" line was printed (once per run)
+_SHOWN = set()
+
+
+def _dt_now():
+    import datetime as _d
+    return f"{_d.datetime.now():%H:%M:%S}"
+
+
 def _in_step_log(t, step, fn, **kw):
     """Run one per-trial step with its output in its own log (STEP_LOGS) and one line
     in the run log: trial, step, ok / FAILED, time, warnings, the log's path."""
@@ -112,11 +122,21 @@ def _in_step_log(t, step, fn, **kw):
         label, rel = (f"JRA contributions ({_m})", f"muscle_forces/{_m}/jra_contributions.log")
     trial = os.path.basename(os.path.normpath(t.path))
     path = os.path.join(t.path, rel)
-    try:                                         # "[<trial>]: path -> <folder>" once, in the run log
-        from bioscout.utils.shared import trial_header as _th
-        _th(t.path, out=os.path.dirname(path), label=label)
-    except Exception:                            # noqa: BLE001
-        pass
+    _compact = _sh.log_compact()
+    if _compact and (t.path, rel) not in _SHOWN:
+        _SHOWN.add((t.path, rel))
+        try:
+            _tr = t.get_time_range()
+            _trs = f"[{_tr[0]:g}, {_tr[1]:g}]" if _tr else "[whole trial]"
+        except Exception:                        # noqa: BLE001
+            _trs = "[?]"
+        print(f"\n    [{trial}] time range: {_trs}    {path}")
+    if not _compact:
+        try:                                     # "[<trial>]: path -> <folder>" once, in the run log
+            from bioscout.utils.shared import trial_header as _th
+            _th(t.path, out=os.path.dirname(path), label=label)
+        except Exception:                        # noqa: BLE001
+            pass
     try:                                         # live results page follows this trial (bioscout.plot.live)
         from bioscout.plot import live as _live
         _live.step(t.path, f"{trial}: {label}")
@@ -139,6 +159,13 @@ def _in_step_log(t, step, fn, **kw):
             import datetime as _dt
             _ks = info.get("kept_since")
             _when = f"(results from {_dt.datetime.fromtimestamp(_ks):%Y-%m-%d %H:%M})" if _ks else "(existing results)"
+            _state, _sec = "kept", _when
+        else:
+            _state, _sec = state, f"{dt:6.1f} s"
+        if _compact:
+            # one line a step:  14:52:03  lernagopal_pyosim   pyosim   Gehen_01  MA   ok   1.2 s
+            print(f"    [{trial}] {label:<27} {_state:<6} {_sec}{w}")
+        elif err is None and info.get("skipped"):
             print(f"  [{trial}] {label:<27} kept   {_when}{w}")
         else:
             print(f"  [{trial}] {label:<27} {state:<6} {dt:7.1f} s{w}")
@@ -1322,22 +1349,40 @@ class Iteration(IterationKeys):
             else:
                 return None
         dst = os.path.join(dest_dir or self.path, name)
-        if os.path.isdir(dst) or os.path.islink(dst):
-            return dst                      # already linked (or a real folder)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        # ONE Geometry folder serves every scaled model beside it (models/personalised/<s>/<session>/),
+        # so it must hold the meshes of EVERY generic they come from (2026-12-01: it was a junction to
+        # the first generic's folder, and Catelli's hand/wrist meshes were never found). A real folder
+        # of per-file hard links (no copy, no elevation; a copy when the drives differ), filled up
+        # with whatever this generic adds.
+        def _fill(src, into):
+            n = 0
+            for fn in os.listdir(src):
+                s, d = os.path.join(src, fn), os.path.join(into, fn)
+                if os.path.isfile(s) and not os.path.exists(d):
+                    try:
+                        os.link(s, d)
+                    except OSError:
+                        import shutil as _sh
+                        _sh.copyfile(s, d)
+                    n += 1
+            return n
         try:
-            if os.name == "nt":
-                import _winapi
-                _winapi.CreateJunction(src_geo, dst)
-            else:
-                os.symlink(src_geo, dst, target_is_directory=True)
-            print(f"[Session] {self.tag}: linked {name}/ -> {src_geo}")
+            _junction = os.path.isdir(dst) and os.path.realpath(dst) != os.path.abspath(dst)
+            if _junction:                               # an older link: turn it into a real folder
+                old = os.path.realpath(dst)
+                tmp = dst + "_new"
+                os.makedirs(tmp, exist_ok=True)
+                _fill(old, tmp)
+                os.rmdir(dst) if os.name == "nt" else os.unlink(dst)   # removes the LINK only
+                os.rename(tmp, dst)
+            os.makedirs(dst, exist_ok=True)
+            n = _fill(src_geo, dst)
+            if n:
+                print(f"[Session] {self.tag}: {n} mesh file(s) from {src_geo} added to {dst}")
             return dst
-        except Exception as e:
-            print(f"[Session] {self.tag}: could not link {name}/ "
-                  f"({type(e).__name__}: {e}). The model still runs; the GUI "
-                  f"will show it without bones. Link it by hand with:\n"
-                  f'    mklink /J "{dst}" "{src_geo}"')
+        except Exception as e:                          # noqa: BLE001 -- the model still solves
+            print(f"[Session] {self.tag}: could not fill {dst} from {src_geo} ({type(e).__name__}: {e}); "
+                  f"the model runs, the GUI shows it without those bones")
             return None
 
     @_quiet_run("iteration.scale_model")
@@ -1514,6 +1559,10 @@ class Iteration(IterationKeys):
         so_path = target if mvic_factor == 1.0 else f"{_stem}_mvicx{mvic_factor:.2f}{_ext}"
         if os.path.exists(target) and os.path.exists(so_path) and not replace:
             print(f"[Session] {self.tag}: model exists: {self.relpath(target, 'model_scaled')} (replace=True rebuilds)")
+            try:                                        # its generic's meshes in the shared Geometry folder
+                self.link_geometry(self.model_generic, dest_dir=os.path.dirname(os.path.abspath(target)))
+            except Exception:                           # noqa: BLE001
+                pass
             return so_path
 
         # 1) ScaleTool -> scaled.osim (marker registration; dimensional scaling only
@@ -1525,7 +1574,8 @@ class Iteration(IterationKeys):
         # is linked too: older models still sit there, and OpenSim resolves
         # meshes relative to whichever .osim is opened.
         self.link_geometry(generic, dest_dir=_mdir)
-        self.link_geometry(generic)
+        # (2026-12-01) no link in the iteration folder any more: scaled models live in
+        # models/personalised/<subject>/<session>/, linked just above
         # The ScaleTool setup XML travels WITH the model it produced rather
         # than staying in the iteration folder — it is the record of how that
         # .osim was made, and it is what "View setup XML" should find beside it.
@@ -2017,6 +2067,31 @@ class Iteration(IterationKeys):
                  else list(trials)) if trials else self._trial_names()
         res = {"export": [], "exbiomec": [], "muscle_analysis": [], "so": [],
                "rra": [], "cmc": [], "forward": [], "mew": [], "ceinms": [], "iaa": [], "skipped": []}
+        # every "[<stage> ERROR] ..." line is remembered: a stage that raised is NOT ok even when an
+        # older result of it is still on disk (2026-12-01: IK failed under --replace, the verify step
+        # found the previous run's files and reported "ALL STAGES PRODUCED OUTPUT")
+        _log0, _errors = log, []
+
+        from bioscout.utils import shared as _shc
+        _compact = _shc.log_compact()
+        _CHATTER = re.compile(r"^(Start .*:$|\[\w[\w +-]*\] \S+ — running|\s*\[\S+\] time range:|\[\S+\] \w[\w ()+-]* -> "
+                              r"|\s*\[summary\] |\s*\[\w+ ok\] |\s*\[verify\] stage outputs on disk"
+                              r"|\s+-> ALL STAGES PRODUCED OUTPUT|\s+\S+(\s+ok)+\s*$|\s{6,}[a-z_]+\s*$"
+                              r"|\s*\[session summary\] \d+/\d+ trials unchanged)")
+        _blank = [False]
+
+        def log(_m="", *_a, **_k):                                # noqa: F811
+            if re.search(r"\[[^\]]*ERROR\]", str(_m)):
+                _errors.append(str(_m).strip())
+            if _compact and _CHATTER.match(str(_m)):
+                return None
+            if _compact and not str(_m).strip():          # never two blank lines in a row
+                if _blank[0]:
+                    return None
+                _blank[0] = True
+            else:
+                _blank[0] = False
+            return _log0(_m, *_a, **_k)
         # only the stages that will run (2026-10-19: was every flag, mostly False)
         _on = [k for k, v in (("export", export), ("ID", do_exbiomec), ("MA", do_muscle_analysis),
                               ("SO", do_so), ("RRA", do_rra), ("CMC", do_cmc), ("forward", do_forward),
@@ -2100,6 +2175,7 @@ class Iteration(IterationKeys):
             # the iteration's own output folder, as a full path: clickable in
             # the log file, so the results are one click from the stage header
             log(f"       iteration folder: {os.path.abspath(self.path)}")
+            log(f"       engine: {self.engine}")
             _trials = info.get("trials") or []
             try:                    # live results page: its link right under the stage header
                 from bioscout.plot import live as _live
@@ -2665,6 +2741,13 @@ class Iteration(IterationKeys):
                         f"run_report.json). Fix and re-run those stages.")
         except Exception as _ve:                               # noqa: BLE001
             log(f"  [verify] could not verify stage outputs: {_ve}")
+        if _errors:
+            res["errors"] = list(_errors)
+            res["ok"] = False
+            log(f"  [verify] RUN NOT OK -- {len(_errors)} step(s) raised an error; files of that step still "
+                f"on disk are from an EARLIER run (stale), not from this one:")
+            for _e in _errors[:12]:
+                _log0(f"      {_e}")
 
         # <trial>/summary.html: every trial this run touched, built from what is on
         # disk now (stages not run yet stay as empty sections)
@@ -2678,7 +2761,9 @@ class Iteration(IterationKeys):
         try:
             from bioscout.plot import session_summary as _ss
             _ses = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
-            if os.path.isfile(os.path.join(_ses, "session.yaml")):
+            # `bioscout simulate` rebuilds it once at the end of the whole command
+            if (os.path.isfile(os.path.join(_ses, "session.yaml"))
+                    and not os.environ.get("BIOSCOUT_DEFER_SESSION_SUMMARY")):
                 _ss.write(_ses, log=log)
         except Exception as _se:                               # noqa: BLE001
             log(f"  [session summary] skipped: {type(_se).__name__}: {_se}")

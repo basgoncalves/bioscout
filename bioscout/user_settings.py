@@ -28,7 +28,9 @@ SETTINGS = {
                            'command that opens a log, e.g. "code -r" or "notepad++"; empty: VS Code, else the system app'),
     "log_dir":            ("", "BIOSCOUT_LOG_DIR",
                            "folder for every run log; empty: <project>/logs"),
-    "log_run_gap":        (0, "BIOSCOUT_LOG_RUN_GAP",
+    "log_style":          ("compact", "BIOSCOUT_LOG_STYLE",
+                           "run log: compact = one line per trial step (time, iteration, engine, trial, step, ok/FAILED, seconds) | detailed = the stage boxes, paths and per-trial lines of before; each step's out.log keeps the details either way"),
+    "log_run_gap":        (60, "BIOSCOUT_LOG_RUN_GAP",
                            "minutes: a command started within this time of the newest run log's last line appends to it (one log for a chain of commands); 0 = every command its own log; e.g. 600 = one log per working day"),
     "contributions_jobs": (8, "BIOSCOUT_JCF_JOBS",
                            "parallel OpenSim JRA runs for the JRA contributions (at most CPUs - 1)"),
@@ -44,8 +46,6 @@ SETTINGS = {
                            "bioscout_web folder the live page takes its figures from; empty: ../bioscout_web next to the bioscout repo"),
     "hide_opensim_output": (True, "BIOSCOUT_QUIET_FD",
                            "send OpenSim's own C++ output (the MODEL: / coordinates: ... block per model) to the log, not the terminal; false if Git Bash ever loses its prompt after a run (then press Enter or run `reset`)"),
-    "ma_method":          ("opensim", "BIOSCOUT_MA_METHOD",
-                           "OpenSim engine muscle analysis: opensim (full MuscleAnalysis tool) | fast (bioscout, finite differences)"),
 }
 
 

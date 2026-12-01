@@ -71,8 +71,33 @@ def run_ik(osim_modelPath=None, setup_xml=None, resultsDir=None):
         _model_marker_locations(model, out, trc, os.path.join(rep, "_ik_model_marker_locations.sto"))
     except Exception as e:                                  # noqa: BLE001 -- a report, never fatal
         print(f"[IK] (pyosim) model marker locations not written: {e}", flush=True)
+    write_body_positions(model, out, os.path.join(rep, "body_positions.sto"))
     print(f"[IK] (pyosim) done -> {out}", flush=True)
     return out
+
+
+from bioscout.simulate.quat_file import write_quaternions   # plain file writer, both engines
+
+
+def write_body_positions(osim_modelPath, ik_output, out_path):
+    """body_positions.sto: every body origin in ground (m) at each IK frame -- pure kinematics, so it
+    belongs to IK (the summary pages' 3D view reads it). Never fatal."""
+    try:
+        _id.write_body_positions(osim_modelPath, ik_output, out_path, cutoff=0)     # the IK result as it is, unfiltered
+        try:                                                 # + body_orientations.sto (quaternions): the pages draw the bones
+            import numpy as np
+            from bioscout.pyosim.model import Kinematics
+            m = osim_modelPath if isinstance(osim_modelPath, Model) else Model(osim_modelPath)
+            t, Q = _id.read_coords(m, ik_output)
+            TB = Kinematics(m, []).bodies(Q)
+            write_quaternions(os.path.join(os.path.dirname(out_path), "body_orientations.sto"), t,
+                              {b: np.broadcast_to(TB[b][0], (len(t), 3, 3)) for b in m.bodies})
+        except Exception as e:                               # noqa: BLE001
+            print(f"[IK] (pyosim) body orientations not written: {e}", flush=True)
+        return out_path
+    except Exception as e:                                  # noqa: BLE001
+        print(f"[IK] (pyosim) body positions not written: {e}", flush=True)
+        return None
 
 
 def _model_marker_locations(model_path, ik_mot, trc, dst):
@@ -101,18 +126,27 @@ def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None, setupXmlPath=
     results = os.path.dirname(os.path.abspath(setupXmlPath))
     os.makedirs(results, exist_ok=True)
     out = os.path.join(results, "inverse_dynamics.sto")
-    _id.run(Model(osimModelPath), ikOutputPath, grfXmlPath, out, cutoff=6.0, log=_log, setup_path=setupXmlPath)
+    _id.run(Model(osimModelPath), ikOutputPath, grfXmlPath, out, cutoff=6.0, log=_log, setup_path=setupXmlPath,
+            body_positions=False)          # written at IK (write_body_positions)
     print(f"[ID] (pyosim) done -> {out}", flush=True)
     return out
 
 
 # --------------------------------------------------------------------------- MA
 def run_ma(osim_modelPath=None, ik_output=None, grf_xml=None, results_dir=None, coordinates=None,
-           solve_equilibrium=False, actuators=None, method=None):
+           solve_equilibrium=False, actuators=None, method=None, side=None):
     """Muscle-tendon lengths, fibre lengths (rigid tendon) and moment arms."""
     results_dir = os.path.abspath(results_dir or os.path.join(os.path.dirname(os.path.abspath(ik_output)), "MuscleAnalysis"))
     os.makedirs(results_dir, exist_ok=True)
-    _ma.run(Model(osim_modelPath), ik_output, results_dir, coords=coordinates, log=_log)
+    _model = Model(osim_modelPath)
+    # the coordinates come from the MODEL's JointSet (pyosim.Model), never from a fixed list:
+    # side r|l = that leg's unlocked leg coordinates of this model, whatever it calls them
+    if side in ("r", "l"):
+        coordinates = [c for c in _model.coord_order if c.endswith(f"_{side}") and not _model.coords[c].locked
+                       and any(c.startswith(b) for b in _ma.LEG)] or None
+    elif coordinates:
+        coordinates = [c for c in coordinates if c in _model.coord_order and not _model.coords[c].locked] or None
+    _ma.run(_model, ik_output, results_dir, coords=coordinates, log=_log)
     print(f"[MA] (pyosim) done -> {results_dir}", flush=True)
     return results_dir
 

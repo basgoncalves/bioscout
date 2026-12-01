@@ -464,17 +464,17 @@ def yaml_key_line(path, key):
 def measured_side_of(cfg) -> str:
     """``"l"``, ``"r"`` or ``"both"``: the leg a session is about.
 
-    session.yaml ``measured_side: l|r|both``. It says which leg the session's
+    session.yaml ``instrumented_side: l|r|both`` (2026-12-01; ``measured_side`` before). It says which leg the session's
     question is asked of -- the instrumented implant, the leg carrying the EMG,
     the injured leg -- not why. ``l`` / ``r`` restricts movement detection
     (strides, plate validity) and every per-leg analysis to that leg; ``both``
     (the default, also when the key is absent) keeps the two.
 
-    ``implanted_side`` is the old name of the same key and is still read, so a
+    ``measured_side`` and ``implanted_side`` are older names of the same key and are still read, so a
     session written before the rename behaves as it did.
     """
     cfg = cfg or {}
-    v = cfg.get("measured_side")
+    v = (cfg.get("instrumented_side") or cfg.get("measured_side"))
     if v in (None, ""):
         v = cfg.get("implanted_side")
     v = str(v or "").strip().lower()

@@ -488,9 +488,9 @@ def _open_in_editor(path):
 
 def _recent_run_log(log_dir):
     """The newest bioscout_*.log in ``log_dir`` if it was written within the run gap
-    (``BIOSCOUT_LOG_RUN_GAP`` minutes, default 15), else None."""
+    (``BIOSCOUT_LOG_RUN_GAP`` minutes, default 60), else None."""
     try:
-        gap = float(os.environ.get("BIOSCOUT_LOG_RUN_GAP", "15"))
+        gap = float(os.environ.get("BIOSCOUT_LOG_RUN_GAP", "60"))
     except ValueError:
         gap = 15.0
     if gap <= 0:
@@ -565,7 +565,7 @@ def start_logging(name="run", log_dir=None, filename=None, append=False,
         # into the terminal: ma -> so -> jra -> ceinms -> moco) append to the same
         # bioscout_<time>.log, each under its own "=== <command>" heading, instead of
         # one file per command. A new file starts when the newest log has been quiet
-        # for longer than BIOSCOUT_LOG_RUN_GAP minutes (default 15; 0 = always a new
+        # for longer than BIOSCOUT_LOG_RUN_GAP minutes (default 60; 0 = always a new
         # file, the old behaviour). The command is no longer in the file name -- the
         # headings inside say what ran.
         filename = f"bioscout_{datetime.datetime.now():%Y%m%d_%H%M%S}.log"
@@ -1016,6 +1016,13 @@ def fig_size(nrows, ncols):
 _STEP_DEPTH = 0
 
 
+def log_compact():
+    """The run log's style (user setting log_style): compact = one line per trial step (time,
+    iteration, engine, trial, step, ok / FAILED, seconds) and nothing else; detailed = the boxes,
+    paths and per-trial chatter of before. Each step's own out.log is the same in both."""
+    return os.environ.get("BIOSCOUT_LOG_STYLE", "compact").strip().lower() != "detailed"
+
+
 def step_logs_on():
     return (_SAVED_STREAMS is not None and _LOG_STARTED
             and os.environ.get("BIOSCOUT_STEP_LOGS", "1").lower() not in ("0", "false", "off"))
@@ -1061,7 +1068,9 @@ def step_log(path, label=""):
                 print(_line, file=_out0, flush=True)
             except Exception:
                 pass
-        _timer = _th.Timer(2.0, _say)
+        _timer = _th.Timer(2.0, _say) if not log_compact() else None
+        if _timer is None:
+            raise StopIteration
         _timer.daemon = True
         _timer.start()
     except Exception:
@@ -1104,12 +1113,17 @@ def step_log(path, label=""):
 
 
 def _command_tag():
-    """'simulate_cmc_gpkv4' from `bioscout simulate cmc <session> --iteration gpkv4 ...`, so
+    """'simulate_cmc_gpkv4' from `bioscout simulate <session> cmc --iteration gpkv4 ...`, so
     the run log says which command it is; '' when not run from the bioscout CLI."""
     a = list(sys.argv[1:])
     if not a or not os.path.basename(sys.argv[0]).lower().startswith("bioscout"):
         return ""
-    words = [w for w in a[:2] if re.fullmatch(r"[A-Za-z][\w-]*", w)]
+    if a[0] == "simulate":       # `simulate SESSION [STAGE ...]`: verb + the stages named
+        _st = ("scale", "emg", "exbiomec", "ma", "so", "ceinms", "mew", "moco", "rra", "cmc",
+               "forward", "febio", "figures")
+        words = ["simulate"] + [w for w in a[1:] if w in _st]
+    else:
+        words = [w for w in a[:2] if re.fullmatch(r"[A-Za-z][\w-]*", w)]
     for flag in ("--iteration", "--trial"):
         if flag in a and a.index(flag) + 1 < len(a):
             words.append(a[a.index(flag) + 1].replace(",", "+")[:40])

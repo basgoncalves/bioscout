@@ -13,7 +13,7 @@
 #   s.iteration("gpk").scale_model(); s.iteration("gpk").run(do_so=True)
 project_dir: ../../..                # relative to this file
 body_mass: 77.498
-implanted_side: l
+instrumented_side: l
 instrumented_joint: hip
 static_trial: Static_01
 emg_map: {}

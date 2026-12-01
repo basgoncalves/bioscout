@@ -1598,6 +1598,69 @@ def create_setup_ID(osim_modelPath=None, ik_output=None, grf_xml=None,
     print(f"Inverse Dynamics setup saved to {os.path.abspath(saveXMLPath)}")
 
 @_quiet_console
+def write_body_positions(osim_modelPath, ik_output, out_path):
+    """body_positions.sto: every body origin in ground (m) at each IK frame, computed by OpenSim
+    (coordinates set from the IK file, constraints assembled). Same layout as the pyosim engine's
+    file: time, <body>_x, <body>_y, <body>_z. Pure kinematics -> an IK output (the summary pages'
+    3D view reads it). Never fatal."""
+    try:
+        model = load_model(osim_modelPath)
+        state = model.initSystem()
+        tab = osim.TimeSeriesTable(ik_output)
+        deg = (tab.getTableMetaDataString("inDegrees") if tab.hasTableMetaDataKey("inDegrees") else "yes").strip().lower() == "yes"
+        labels = list(tab.getColumnLabels())
+        cs = model.getCoordinateSet()
+        cols = []
+        for i in range(cs.getSize()):
+            c = cs.get(i)
+            if c.getName() in labels:
+                rot = c.getMotionType() == osim.Coordinate.Rotational
+                cols.append((c, labels.index(c.getName()), (np.pi / 180.0) if (deg and rot) else 1.0))
+        bs = model.getBodySet()
+        bodies = [bs.get(i) for i in range(bs.getSize())]
+        rots, rots_ok = [[] for _ in bodies], [True]
+        times = list(tab.getIndependentColumn())
+        M = tab.getMatrix()
+        rows = []
+        for r, tt in enumerate(times):
+            for c, k, f in cols:
+                if not c.getLocked(state):
+                    c.setValue(state, M.getElt(r, k) * f, False)
+            try:
+                model.assemble(state)
+            except Exception:                               # noqa: BLE001 -- keep the unassembled pose
+                pass
+            model.realizePosition(state)
+            row = [tt]
+            for b in bodies:
+                p = b.getPositionInGround(state)
+                row += [p.get(0), p.get(1), p.get(2)]
+            rows.append(row)
+            try:                                            # rotation body -> ground, for the pages' bones
+                for bi, b in enumerate(bodies):
+                    Rg = b.getTransformInGround(state).R()
+                    rots[bi].append([[Rg.get(i, j) for j in range(3)] for i in range(3)])
+            except Exception:                               # noqa: BLE001
+                rots_ok[0] = False
+        names = ["time"] + [f"{b.getName()}_{a}" for b in bodies for a in "xyz"]
+        with open(out_path, "w") as fh:
+            fh.write(f"Body origins in ground (m)\nversion=1\nnRows={len(rows)}\nnColumns={len(names)}\ninDegrees=no\nendheader\n")
+            fh.write("\t".join(names) + "\n")
+            for row in rows:
+                fh.write("\t".join(f"{v:.8f}" for v in row) + "\n")
+        if rots_ok[0] and rows:
+            try:        # plain file writer shared with the pyosim engine (no pyosim computation involved)
+                from bioscout.simulate.quat_file import write_quaternions
+                write_quaternions(os.path.join(os.path.dirname(out_path), "body_orientations.sto"), times,
+                                  {b.getName(): np.array(rots[bi]) for bi, b in enumerate(bodies)})
+            except Exception as e:                          # noqa: BLE001
+                print(f"[IK] body orientations not written: {type(e).__name__}: {e}")
+        return out_path
+    except Exception as e:                                  # noqa: BLE001
+        print(f"[IK] body positions not written: {type(e).__name__}: {e}")
+        return None
+
+
 def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
          setupXmlPath=None):
     """
@@ -1748,24 +1811,16 @@ def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
 @_quiet_console
 def run_ma(osim_modelPath=None, ik_output=None,
          grf_xml=None, results_dir=None, coordinates=None,
-         solve_equilibrium=None, actuators=None, method=None):
-    """Muscle analysis: MTU length + moment arms for the leg coordinates.
+         solve_equilibrium=None, actuators=None, method=None, muscles=None):
+    """Muscle analysis (``muscles``: only these, e.g. the side of interest; None = all): MTU length + moment arms for the leg coordinates.
 
-    method="opensim" is the default since 2026-11-04 (env BIOSCOUT_MA_METHOD / `bioscout
-    -settings` ma_method overrides). method="fast": only
-    _MuscleAnalysis_Length.sto and _MuscleAnalysis_MomentArm_<coord>.sto, moment
-    arms by central differences of the lengths (OpenSim's own solver for
-    multi-wrap muscles, i.e. the gastrocnemii); ~50-100x faster, matches
-    OpenSim's MuscleAnalysis within ~1 mm (K2L Gehen_01, 2026-10-08).
-    method="opensim": the full OpenSim MuscleAnalysis (fibre outputs, moments;
-    needed only with solve_equilibrium=True).
+    Always OpenSim's own MuscleAnalysis tool. The finite-difference shortcut (`ma_method: fast`,
+    simulate/fast_ma.py) was removed 2026-12-01: an OpenSim iteration computes every step with
+    OpenSim; for speed use the trial's `side: r|l` or a pyosim iteration. `method` is ignored.
     """
-    method = (method or os.environ.get("BIOSCOUT_MA_METHOD") or "opensim").lower()   # 2026-11-04: full MuscleAnalysis by default
     if solve_equilibrium is None:            # 2026-11-23: on by default (ma_equilibrium setting) -- without it
         solve_equilibrium = os.environ.get("BIOSCOUT_MA_EQUILIBRIUM", "1").strip().lower() not in (
             "0", "false", "off", "no")       # every fibre length is 0.1 m and fibre velocity is nonsense
-    if solve_equilibrium and method == "opensim":
-        method = "opensim"
     if osim_modelPath is None:
         osim_modelPath = input("Enter the path to the OpenSim model file (.osim): ").strip('"')
     if ik_output is None:
@@ -1847,10 +1902,12 @@ def run_ma(osim_modelPath=None, ik_output=None,
         print(f"Warning: could not restrict MuscleAnalysis coordinates ({_e}); "
               "computing all.")
 
-    if method == "fast":
-        from bioscout.simulate import fast_ma as _fma
-        _fma.run(osim_modelPath, ik_output, resultsDir, coords=want or None, lowpass=6.0)
-        return
+    if muscles:
+        _ms = osim.ArrayStr()
+        for nm in muscles:
+            _ms.append(nm)
+        muscleAnalysis.setMuscles(_ms)
+        print(f"[MA] restricted to {len(muscles)} muscles")
 
     # Create the muscle analysis tool
     maTool = osim.AnalyzeTool()

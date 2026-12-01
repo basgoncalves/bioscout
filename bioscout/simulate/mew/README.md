@@ -41,7 +41,7 @@ an existing `mew/` result is skipped unless `replace=True`):
 Session(session_dir).iteration("gpk_v4_016").run(trials=["Walking_01"], do_mew=True)
 ```
 ```bash
-bioscout simulate mew <session_dir> --iteration gpk --trial Walking_01
+bioscout simulate <session_dir> mew --iteration gpk --trial Walking_01
 ```
 
 On a bare trial folder:

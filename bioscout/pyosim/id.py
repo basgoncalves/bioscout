@@ -153,7 +153,7 @@ def _jacobians_all(model, Q, names, kin):
 
 # ------------------------------------------------------------------ the tool
 def run(model_path, coords_mot, loads_xml, out_sto, loads_mot=None, t_range=None, cutoff=6.0, log=print,
-        setup_path=None):
+        setup_path=None, body_positions=True):
     model = model_path if isinstance(model_path, Model) else Model(model_path)
     t, Q = read_coords(model, coords_mot)
     if t_range:
@@ -219,14 +219,19 @@ def run(model_path, coords_mot, loads_xml, out_sto, loads_mot=None, t_range=None
         if i % 50 == 0:
             log(f"[id] frame {i + 1}/{len(t)}")
 
-    # body origins in ground (for the skeleton drawn over the figures)
+    # body origins in ground (for the skeleton drawn over the figures); bioscout's pipeline writes
+    # them at IK (body_positions=False here), the web engine still takes them from this step
     try:
+        if not body_positions:
+            raise StopIteration
         TB = kin.bodies(Q); bcols, bdata = ["time"], [t]
         for b in model.bodies:
             o = np.broadcast_to(TB[b][1], (len(t), 3))
             for a, ax in enumerate("xyz"):
                 bcols.append(f"{b}_{ax}"); bdata.append(o[:, a])
         write_mot(os.path.join(os.path.dirname(out_sto) or ".", "body_positions.sto"), bcols, np.column_stack(bdata), name="Body origins in ground (m)", degrees=False)
+    except StopIteration:
+        pass
     except Exception as e:                                  # the figure is optional
         log(f"[id] body positions not written: {e}")
     cols = ["time"] + [n + ("_force" if model.coords[n].translational else "_moment") for n in model.coord_order]

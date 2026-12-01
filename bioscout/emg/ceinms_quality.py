@@ -13,7 +13,7 @@ counts: a channel that is bad in one walking trial is not trusted for the calibr
 The original is kept once as ``excitationGenerator.orig.xml`` (``restore`` puts it back), and what was
 done is written to ``ceinms_calibration/emg_quality_applied.txt``.
 
-Note: ``bioscout simulate ceinms --replace`` regenerates excitationGenerator.xml from the model and the
+Note: ``bioscout simulate SESSION ceinms --replace`` regenerates excitationGenerator.xml from the model and the
 emg_map -- run this again afterwards (or keep ``ceinms: {emg_quality_drop: [bad]}`` in the iteration's
 session.yaml, which applies it automatically every time the generator is (re)built).
 
@@ -120,7 +120,7 @@ def main(argv=None):
 
     Drop EMG channels the classifier marked bad (default) -- or also usable (--drop bad usable) -- from
     <session>/3_iterations/<IT>/ceinms_calibration/excitationGenerator.xml, using
-    <session>/2_experimental/emg_quality.csv. Then re-run: bioscout simulate ceinms SESSION --iteration IT --calibrate"""
+    <session>/2_experimental/emg_quality.csv. Then re-run: bioscout simulate SESSION ceinms --iteration IT --calibrate"""
     import argparse
     p = argparse.ArgumentParser(prog="bioscout simulate ceinms_emg", description=main.__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -141,7 +141,7 @@ def main(argv=None):
         xml = os.path.join(a.session, "3_iterations", it, "ceinms_calibration", "excitationGenerator.xml")
         print(f"[emg quality] {it}")
         if not os.path.isfile(xml):
-            print(f"  no {xml} -- run `bioscout simulate ceinms {a.session} --iteration {it}` once to create it")
+            print(f"  no {xml} -- run `bioscout simulate {a.session} ceinms --iteration {it}` once to create it")
             rc = 1
             continue
         if a.restore:

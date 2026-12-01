@@ -233,6 +233,8 @@ def _path_name(txt):
 
 class Model:
     def __init__(self, path):
+        from .upgrade import upgrade_model
+        path = upgrade_model(path)        # OpenSim 3.x file -> <name>_v4.osim next to it (reused when up to date)
         root = ET.parse(path).getroot()
         m = root.find("Model")
         self.name = m.get("name")

@@ -178,7 +178,7 @@ class Session(SessionKeys):
         log(f"session {subj}/{self.name}")
         log(f"  {'project_dir':<18}: {cfg.get('project_dir') or '(not set: 3 folders up)'}"
             f"  -> {self.project_dir}")
-        for key in ("body_mass", "static_trial", "measured_side", "implanted_side", "instrumented_joint",
+        for key in ("body_mass", "static_trial", "instrumented_side", "measured_side", "implanted_side", "instrumented_joint",
                     "setup_folder", "c3d_source", "markerset"):
             if cfg.get(key) is not None:
                 log(f"  {key:<18}: {cfg[key]}")

@@ -260,8 +260,31 @@ def _scale_muscle_lengths(generic_path, scaled_path, log=print):
                 if t is not None and (t.text or "").strip():
                     t.text = f" {float(t.text) * r:.12g}"
             n += 1
+    # Ligaments too, as OpenSim's Ligament::extendPostScale: resting_length x (scaled / generic path length)
+    # (2026-12-01: without it a generic model with hip ligaments, scaled here, kept the generic resting lengths --
+    # H6R: iliofemoral strain 23 instead of ~5, 4400 N of ligament force, hip JCF 9-11 BW)
+    from .muscles import read_muscles
+    def lig_lengths(path):
+        m = Model(path)
+        P = Paths(m, path)
+        P.mus = read_muscles(path, tags=("Ligament",)); P.names = [x["name"] for x in P.mus]
+        if not P.mus:
+            return {}
+        q = m.full_q({})
+        return dict(zip(P.names, P.lengths(np.array([[q[n] for n in m.coord_order]]))[0]))
+    nl_ = 0
+    try:
+        gg, ss = lig_lengths(generic_path), lig_lengths(scaled_path)
+        for el in tree.getroot().iter("Ligament"):
+            name = el.get("name"); t = el.find("resting_length")
+            if name in gg and name in ss and gg[name] > 0 and t is not None and (t.text or "").strip():
+                t.text = f" {float(t.text) * ss[name] / gg[name]:.12g}"
+                nl_ += 1
+    except Exception as e:                                       # noqa: BLE001
+        log(f"[scale] ligament resting lengths NOT scaled ({type(e).__name__}: {e})")
     tree.write(scaled_path, encoding="UTF-8", xml_declaration=True)
-    log(f"[scale] optimal fibre + tendon slack lengths of {n} muscles scaled with their path length")
+    log(f"[scale] optimal fibre + tendon slack lengths of {n} muscles scaled with their path length"
+        + (f"; resting lengths of {nl_} ligaments too" if nl_ else ""))
 
 
 def run(generic_path, static_trc, out_osim, setup_path=None, mass=None, markerset=None,

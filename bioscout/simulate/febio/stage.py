@@ -85,13 +85,13 @@ def _resolve_model(session_dir, cfg, iteration):
 
 
 def _side(cfg, session_dir):
-    s = str(cfg.get("measured_side") or "").lower()
+    s = str((cfg.get("instrumented_side") or cfg.get("measured_side")) or "").lower()
     if s in ("l", "r"):
         return s
     tail = Path(session_dir).parent.name[-1:].lower()
     if tail in ("l", "r"):
         return tail
-    raise ValueError("set measured_side: l | r in session.yaml for the FEBio stage")
+    raise ValueError("set instrumented_side: l | r in session.yaml for the FEBio stage")
 
 
 class _Log:

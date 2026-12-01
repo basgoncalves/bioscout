@@ -22,6 +22,21 @@ def read_tasks(path):
     return mk, co
 
 
+def _starts(model, free, x, lo, hi, n=24, seed=0):
+    """Start poses for the first IK frame: the default pose, then n poses with the rotational
+    coordinates drawn inside their ranges (+-90 deg when unbounded); translations stay at default."""
+    yield x
+    rng = np.random.default_rng(seed)
+    rot = [i for i, c in enumerate(free) if not model.coords[c].translational]
+    for _ in range(n if rot else 0):
+        x0 = x.copy()
+        for i in rot:
+            a = lo[i] if np.isfinite(lo[i]) else -np.pi / 2
+            b = hi[i] if np.isfinite(hi[i]) else np.pi / 2
+            x0[i] = rng.uniform(a, b)
+        yield x0
+
+
 def solve(model, times, markers, marker_w, coord_tasks=None, t_range=None, log=print):
     coord_tasks = coord_tasks or {}
     names = [n for n in marker_w if n in markers and n in model.markers]
@@ -53,7 +68,7 @@ def solve(model, times, markers, marker_w, coord_tasks=None, t_range=None, log=p
     sel = np.ones(len(times), bool)
     if t_range is not None:
         half = 0.5 * np.median(np.diff(times))
-        sel = (times >= t_range[0] - 1e-9) & (times <= t_range[1] + half)
+        sel = (times >= t_range[0] - half) & (times <= t_range[1] + half)   # nearest frame at both ends, as OpenSim
     x = np.array([model.coords[n].default for n in free])
     x = np.clip(x, lo, hi)
     kin = Kinematics(model, names)
@@ -101,8 +116,21 @@ def solve(model, times, markers, marker_w, coord_tasks=None, t_range=None, log=p
                 fun(v)
             return cache["J"]
 
-        sol = least_squares(fun, x, jac=jac, bounds=(lo, hi), method="trf", x_scale="jac",
-                            xtol=1e-6, ftol=1e-6, gtol=1e-6, max_nfev=200 if first else 20)
+        if first:
+            # the first frame decides every later one (each frame starts from the last): from the
+            # default pose alone a swing trial can land in a local minimum (leg39: knee pinned at its
+            # +10 deg limit, 18 cm RMS), so try starts spread over the rotational ranges, keep the best
+            best = None
+            for x0 in _starts(model, free, x, lo, hi):
+                cache.clear()
+                sol = least_squares(fun, x0, jac=jac, bounds=(lo, hi), method="trf", x_scale="jac",
+                                    xtol=1e-6, ftol=1e-6, gtol=1e-6, max_nfev=200)
+                if best is None or sol.cost < best.cost - 1e-12:
+                    best = sol
+            sol = best
+        else:
+            sol = least_squares(fun, x, jac=jac, bounds=(lo, hi), method="trf", x_scale="jac",
+                                xtol=1e-6, ftol=1e-6, gtol=1e-6, max_nfev=20)
         x = sol.x; first = False
         P = kin.markers(x[None])[0]
         d = np.linalg.norm(P - obs, axis=1)
