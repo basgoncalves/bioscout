@@ -7,7 +7,7 @@
     bioscout web             open BioScout Web in the browser (--local: a local checkout)
     bioscout settings        this computer's settings (~/.bioscout/settings.yaml); also -settings
     bioscout model           check / edit / compare / tune-ma / scale / tps / mri2msk
-    bioscout simulate        run an OpenSim/CEINMS stage on a session (or mrs)
+    bioscout simulate        run an OpenSim/CEINMS/Moco stage on a session
     bioscout session         new / export / classify / check-grf / ingest /
                              reset -- reads
                              the results `simulate` writes, so it comes after it
@@ -67,7 +67,7 @@ NESTED = {
     "check-grf": "session check-grf", "check_grf": "session check-grf",
     "reset": "session reset",
     "check": "model check", "compare": "model compare", "tune-ma": "model tune-ma",
-    "scale": "model scale", "tps": "model tps", "mrs": "simulate mrs", "project": "init --from-settings",
+    "scale": "model scale", "tps": "model tps", "project": "init --from-settings",
     "validate": "model validate", "joint-centres": "model joint-centres",
     "jc": "model jc", "measure": "model measure",
     "summary": "plot summary", "jcf": "plot jcf", "figures": "plot figures",
@@ -163,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     ma = ms.add_parser("tune-ma", help="adjust a muscle's moment arm, interactively")
     ma.add_argument("path", nargs="?", metavar="PROJECT_PATH")
 
-    mv = ms.add_parser("validate", help="moment arms, fibre lengths, strength vs literature")
+    mv = ms.add_parser("validate", help="moment arms, fibre lengths, strength (+ hip ligaments if any) vs literature")
     mv.add_argument("-i", "--input", "--model", dest="model", required=True, metavar="OSIM",
                     help="the .osim model to validate (--model: old name)")
     mv.add_argument("-o", "--out", metavar="DIR",
@@ -307,12 +307,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--calibrate", action="store_true",
         help="(re)calibrate first; default: calibrate only when the iteration "
              "has no ceinms_calibration/subjectCalibrated.xml yet")
-    # `simulate mrs` forwards to bioscout.simulate.mrs.cli's own parser (see
-    # route()); registered here only so it shows in `bioscout simulate -h`.
     sms.add_parser("moco", help="OpenSim Moco muscle redundancy (effort + EMG + JCF terms): "
                                 "`simulate moco check`, `simulate moco run TRIAL`")
-    sms.add_parser("mrs", help="Muscle Redundancy Solver (KU Leuven, via MATLAB): "
-                               "`simulate mrs check`, `simulate mrs run TRIAL`")
 
     # -- session ------------------------------------------------------------- #
     s = sub.add_parser("session",
@@ -857,21 +853,6 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
     """
     v, a = ns.verb, getattr(ns, "action", None)
 
-    if v == "model" and a == "check":
-        from bioscout.model.cli import main as _check
-        argv = ["--verify"] + list(ns.path)
-        if not ns.path:
-            argv += ["--project", ns.project or "."]
-        for name, val in (("--strict", ns.strict), ("--verbose", ns.verbose),
-                          ("--quiet", ns.quiet)):
-            if val:
-                argv.append(name)
-        for d in (ns.search or []):
-            argv += ["--search", d]
-        if ns.json:
-            argv += ["--json", ns.json]
-        return _check(argv)
-
     if v == "session" and a == "check-grf":
         # Self-contained: one module, its own report. Needs opensim only through
         # assign_grfs_to_feet, which is the thing being audited.
@@ -947,10 +928,6 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
                   if ypath.is_file() else "(no project.yaml yet)")
             return 0
 
-    if v == "plot" and a == "jcf":
-        from bioscout.plot.jcf_direction import main as _jcf
-        return _jcf(ns.jcf_args) or 0
-
     if v == "plot" and a == "figures":
         from bioscout.plot.figures import main as _figures
         argv = list(ns.keys)
@@ -961,13 +938,6 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
             if val:
                 argv += [name, val]
         return _figures(argv) or 0
-
-    if v == "model" and a == "validate":
-        from bioscout.model.inspect.__main__ import main as _mi
-        argv = ["all", "--model", ns.model, "--side", ns.side]
-        if ns.out:
-            argv += ["--out", ns.out]
-        return _mi(argv)
 
     if v == "simulate":
         # Direct dispatch straight to Iteration.run() via the Session it
@@ -997,8 +967,13 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
             bad = 0
             for it in (iterations or s.iterations):
                 try:
-                    s.iteration(it).scale_model(replace=bool(ns.replace))
-                    print(f"[simulate scale] {it}: ok")
+                    _itr = s.iteration(it)
+                    _tgt = getattr(_itr, "model_scaled", None)
+                    _kept = bool(_tgt) and os.path.exists(_tgt) and not ns.replace
+                    _out = _itr.scale_model(replace=bool(ns.replace))
+                    # the skip verdict is logged inside scale_model's step log; say it here too
+                    print(f"[simulate scale] {it}: " + (f"kept existing {_out or _tgt} (--replace rebuilds)"
+                                                       if _kept else f"ok -> {_out or _tgt}"))
                 except Exception as e:                           # noqa: BLE001
                     bad += 1
                     print(f"[simulate scale] {it}: FAILED -- {type(e).__name__}: {e}",
@@ -1230,6 +1205,60 @@ def _simulate_moco_trials(session, o):
     return code
 
 
+#: (verb,) or (verb, action) -> "module:function" for commands that own their parser.
+#: route() hands them everything after the command, so their own options (and -h) all work;
+#: build_parser() only lists them for `bioscout VERB -h`.
+FORWARDS = {
+    ("update",): "bioscout.session.update:main",
+    ("simulate", "moco"): "bioscout.simulate.moco.cli:main",
+    ("simulate", "ceinms_emg"): "bioscout.emg.ceinms_quality:main",
+    ("simulate", "ceinms-emg"): "bioscout.emg.ceinms_quality:main",
+    ("model", "check"): "bioscout.cli:_model_check",
+    ("model", "validate"): "bioscout.cli:_model_validate",
+    ("model", "mri2msk"): "bioscout.model.mri2msk.cli:main",
+    ("model", "measure"): "bioscout.model.measure:main",
+    ("session", "events"): "bioscout.session.events:main",
+    ("plot", "jcf"): "bioscout.plot.jcf_direction:main",
+    ("plot", "jcf_coverage"): "bioscout.plot.jcf_coverage:main",
+    ("plot", "jcf-coverage"): "bioscout.plot.jcf_coverage:main",
+    ("plot", "kinematics"): "bioscout.plot.kinematics:main",
+    ("plot", "model_summary"): "bioscout.plot.model_summary:main",
+    ("plot", "trial_summary"): "bioscout.plot.trial_summary:main",
+    ("plot", "trial-summary"): "bioscout.plot.trial_summary:main",
+    ("plot", "session_summary"): "bioscout.plot.session_summary:main",
+    ("plot", "session-summary"): "bioscout.plot.session_summary:main",
+}
+
+
+def _call_forward(target: str, tail) -> int:
+    import importlib
+    mod, fn = target.split(":")
+    return getattr(importlib.import_module(mod), fn)(list(tail)) or 0
+
+
+def _model_check(tail) -> int:
+    """`model check [FOLDER_OR_OSIM ...] [opts]` -> model.check_geometry --verify (default: --project .)."""
+    from bioscout.model.check_geometry import main as _check
+    tail = list(tail)
+    if "-h" not in tail and "--help" not in tail and "--project" not in tail:
+        pos, i = [], 0
+        while i < len(tail):
+            if tail[i] in ("--search", "--json"):
+                i += 2; continue
+            if not tail[i].startswith("-"):
+                pos.append(tail[i])
+            i += 1
+        if not pos:
+            tail += ["--project", "."]
+    return _check(["--verify"] + tail)
+
+
+def _model_validate(tail) -> int:
+    """`model validate -i X.osim [any option of `python -m bioscout.model.inspect all`]`."""
+    from bioscout.model.inspect.__main__ import main as _mi
+    return _mi(["all"] + ["--model" if a in ("-i", "--input") else a for a in tail])
+
+
 def route(argv: Sequence[str]) -> Tuple[str, object]:
     """Decide what a new-style argv means.
 
@@ -1251,79 +1280,17 @@ def route(argv: Sequence[str]) -> Tuple[str, object]:
         sys.argv = ["bioscout model febio-geometry", *argv[2:]]
         return ("exit", _fg() or 0)
 
-    # `update` owns its own parser (bioscout.session.update).
-    if argv[:1] == ["update"]:
-        from bioscout.session.update import main as _upd
-        return ("exit", _upd(argv[1:]) or 0)
-
-    # `simulate moco` owns its own parser (same forwarding trick as `plot jcf`).
-    if argv[:2] == ["simulate", "moco"]:
-        from bioscout.simulate.moco.cli import main as _moco
-        return ("exit", _moco(argv[2:]) or 0)
+    # commands that own their parser get the whole tail (FORWARDS table)
+    _fw = FORWARDS.get(tuple(argv[:2])) or FORWARDS.get(tuple(argv[:1]))
+    if _fw:
+        _n = 2 if tuple(argv[:2]) in FORWARDS else 1
+        return ("exit", _call_forward(_fw, argv[_n:]))
 
     # `simulate SESSION [options] STAGE [STAGE ...]`: several stages in one command,
     # run in the order given (each exactly as `simulate STAGE SESSION [options]`).
     if (argv[:1] == ["simulate"] and len(argv) > 2 and not argv[1].startswith("-")
             and argv[1] not in _SIM_STAGES and any(a in _SIM_STAGES for a in argv[2:])):
         return ("exit", _simulate_chain(argv[1], argv[2:]))
-
-    # `simulate mrs` owns its own parser (same forwarding trick as `plot jcf`).
-    if argv[:2] == ["simulate", "mrs"]:
-        from bioscout.simulate.mrs.cli import main as _mrs
-        return ("exit", _mrs(argv[2:]) or 0)
-
-    # `model measure` forwards its whole tail to bioscout.model.measure.
-    # `model mri2msk` forwards its whole tail to bioscout.model.mri2msk.cli.
-    if argv[:2] == ["model", "mri2msk"]:
-        from bioscout.model.mri2msk.cli import main as _mri
-        return ("exit", _mri(argv[2:]) or 0)
-
-    if argv[:2] == ["model", "measure"]:
-        from bioscout.model.measure import main as _measure
-        return ("exit", _measure(argv[2:]) or 0)
-
-    # `plot jcf` forwards its whole tail to the module's own parser (argparse
-    # REMAINDER does not reliably swallow leading options like -h).
-    if argv[:2] == ["plot", "jcf_coverage"] or argv[:2] == ["plot", "jcf-coverage"]:
-        from bioscout.plot.jcf_coverage import main as _jcfc
-        return ("exit", _jcfc(argv[2:]) or 0)
-
-    # `session events TRIAL`: which instants the figures will show, from
-    # bioscout/session/events.yaml (+ project.yaml / session.yaml overrides)
-    if argv[:2] == ["session", "events"]:
-        from bioscout.session.events import main as _sev
-        return ("exit", _sev(argv[2:]) or 0)
-
-    if argv[:2] == ["plot", "jcf"]:
-        from bioscout.plot.jcf_direction import main as _jcf
-        return ("exit", _jcf(argv[2:]) or 0)
-
-    # `plot kinematics SESSION`: joint angles and IK marker errors compared
-    # across iterations, into <session>/4_outputs/kinematics (as `plot collings`
-    # does for muscle rankings). Own parser, same reason as `plot jcf`.
-    if argv[:2] in (["plot", "trial_summary"], ["plot", "trial-summary"]):
-        from bioscout.plot.trial_summary import main as _tsum
-        return ("exit", _tsum(argv[2:]) or 0)
-
-    # `simulate ceinms_emg SESSION --iteration IT`: drop bad EMG channels (emg_quality.csv) from the
-    # iteration's CEINMS excitation generator
-    if argv[:2] in (["simulate", "ceinms_emg"], ["simulate", "ceinms-emg"]):
-        from bioscout.emg.ceinms_quality import main as _cemg
-        return ("exit", _cemg(argv[2:]) or 0)
-
-    if argv[:2] in (["plot", "session_summary"], ["plot", "session-summary"]):
-        from bioscout.plot.session_summary import main as _ssum
-        return ("exit", _ssum(argv[2:]) or 0)
-
-    if argv[:2] == ["plot", "kinematics"]:
-        from bioscout.plot.kinematics import main as _kin
-        return ("exit", _kin(argv[2:]) or 0)
-
-    # `plot model_summary SESSION IT1 IT2`: the actuators_so --model_summary figure
-    # set for any iterations of one session, into <session>/4_outputs/<it1>_vs_<it2>.
-    if argv[:2] == ["plot", "model_summary"]:
-        from bioscout.plot.model_summary import main as _ms
-        return ("exit", _ms(argv[2:]) or 0)
 
     # `bioscout plot p01 s_all` == `bioscout plot figures p01 s_all`. argparse
     # cannot have both a free positional list and subcommands on one parser, so

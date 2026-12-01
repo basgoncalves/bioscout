@@ -398,11 +398,6 @@ class BatchSettings:
     enable_inverse_dynamics = True
     enable_static_optimization = True
     enable_muscle_analysis = True
-    # Muscle Redundancy Solver (KU Leuven). Off by default: it needs MATLAB and
-    # a checkout of the toolbox. See docs/MRS.md.
-    enable_mrs = False
-    mrs_dir = ""            # .../MuscleRedundancySolver  (or $BIOSCOUT_MRS_DIR)
-    matlab_exe = "matlab"   # or the full path to matlab.exe
     enable_emg_normalise = True
     enable_trial_validation = False
 

@@ -70,35 +70,6 @@ if _ENV_FLAGS & set(sys.argv[1:]):
     _st = ensure(create=_create)
     sys.exit(0 if (_st["match"] or _st["env_exists"]) else 1)
 
-# --model is handled here for the same reason. It reads .osim XML with
-# nothing but the standard library, and the moment you most want to ask "can my
-# models still find their bones?" is on a machine where the scientific stack is
-# not installed — a collaborator's, a CI runner, a fresh checkout. Making it
-# wait for scipy would put the check out of reach exactly there.
-# `bioscout plot jcf --model ...` owns its own --model flag; the early model
-# check must not hijack it.
-if {"--model"} & set(sys.argv[1:]) and sys.argv[1:3] != ["plot", "jcf"]:
-    from bioscout.model.cli import main as _early_model
-    _argv = list(sys.argv[1:])
-    _out = []
-    _i = 0
-    while _i < len(_argv):
-        _a = _argv[_i]
-        if _a in ("--model",):
-            # its optional value is the folder/model to check
-            if _i + 1 < len(_argv) and not _argv[_i + 1].startswith("-"):
-                _out.append(_argv[_i + 1])
-                _i += 1
-        elif _a in ("--strict", "-v", "--verbose", "-q", "--quiet",
-                    "--no-recursive"):
-            _out.append(_a)
-        elif _a in ("--search", "--json", "--project"):
-            if _i + 1 < len(_argv):
-                _out += [_a, _argv[_i + 1]]
-                _i += 1
-        _i += 1
-    sys.exit(_early_model(["--verify"] + _out))
-
 # ---------------------------------------------------------------------------
 # The verb CLI (bioscout/cli.py), also before the heavy imports.
 #

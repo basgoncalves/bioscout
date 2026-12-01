@@ -93,7 +93,6 @@ LAYOUT_DIRS = {
     "static_optimisation": os.path.join("muscle_forces", "so"),    # 3.3.0 (bioscout.simulate.mf_files)
     "ceinms": os.path.join("muscle_forces", "ceinms"),
     "joint_contact_forces": "joint_contact_forces",  # JRA
-    "mrs": "mrs",                        # Muscle Redundancy Solver (KU Leuven)
     "rra": "residual_reduction",         # RRA (RRATool)
     "forward": "forward_simulation",     # CMC + open-loop ForwardTool
 }
@@ -108,7 +107,6 @@ def _default_layout_paths():
     I = LAYOUT_DIRS["inputs"]; E = LAYOUT_DIRS["extbio"]
     M = LAYOUT_DIRS["muscle_analysis"]; S = LAYOUT_DIRS["static_optimisation"]
     C = LAYOUT_DIRS["ceinms"]; JCF = LAYOUT_DIRS["joint_contact_forces"]
-    R = LAYOUT_DIRS["mrs"]
     RR = LAYOUT_DIRS["rra"]
     C_CAL = j("..", "ceinms_calibration")   # session-level CEINMS calibration
     d = {
@@ -148,11 +146,6 @@ def _default_layout_paths():
         "ceinms_calibration_setup": j(C_CAL, "calibrationSetup.xml"),
         "ceinms_excitation_generator": j(C_CAL, "excitationGenerator.xml"),
         "ceinms_calibration_dir": j(C_CAL, "output"),
-        # Muscle Redundancy Solver
-        "mrs_dir_out": R, "mrs_config": j(R, "mrs_config.json"),
-        "mrs_results": j(R, "MRS_Results.mat"),
-        "mrs_activations": j(R, "MRS_genericMRS_activation.sto"),
-        "mrs_forces": j(R, "MRS_genericMRS_force.sto"),
         # Residual Reduction Algorithm (templates: setupFiles/setup_RRA.xml,
         # actuators_RRA.xml, tasks_RRA.xml; see Analyse.run_rra)
         "setup_rra": j(RR, "outputs", "setup_RRA.xml"),
@@ -1700,7 +1693,6 @@ class Analyse:
         'ceinms_input_data', 'ceinms_exe_cfg', 'ceinms_exe_setup', 'ceinms_optimise_setup',
         'ceinms_optimise_cfg', 'ceinms_exe_dir', 'ceinms_optimisation_dir',
         'setup_jra_ceinms', 'jra_ceinms',
-        'mrs_dir_out', 'mrs_config', 'mrs_results', 'mrs_activations', 'mrs_forces',
         'setup_rra', 'actuators_rra', 'tasks_rra', 'rra_dir', 'rra_kinematics', 'rra_actuation',
         'ceinms_uncalibrated_model', 'ceinms_calibrated_model', 'ceinms_calibration_cfg',
         'ceinms_calibration_setup', 'ceinms_excitation_generator', 'ceinms_calibration_dir',
@@ -3913,54 +3905,6 @@ class Analyse:
             self.plot_muscle_moments()
         except Exception as e:
             self._log(f'[Warning] SO muscle-moments plot failed: {e}')
-
-    def run_mrs(self, replace=None, dofs=None, muscles=None, calibrate=None,
-                emg=False, **kw):
-        """Muscle Redundancy Solver (KU Leuven) for this trial, via MATLAB.
-
-        dofs/muscles default to every coordinate in the ID file / MRS's own
-        muscle selection. `calibrate` is a list of muscles whose optimal fibre
-        length and tendon slack length are estimated. `emg=True` adds the
-        EMG-constrained term using this trial's normalised EMG.
-        Needs MATLAB and a MuscleRedundancySolver checkout: see docs/MRS.md.
-        """
-        from bioscout.simulate import mrs as _mrs
-        from bioscout.simulate.mrs.cli import config_for_trial
-
-        self._set_replace(replace)
-        os.makedirs(self.path, exist_ok=True); os.chdir(self.path)
-        out_dir = os.path.join(self.path, os.path.dirname(self.mrs_config) or "mrs")
-
-        bs = getattr(_u.settings, "BatchSettings", None)
-        cfg = config_for_trial(
-            self.path, dofs=dofs, muscles=muscles, out_dir=out_dir,
-            model=self.model_dir,
-            ik=os.path.join(self.path, self.ik),
-            id_file=os.path.join(self.path, self.id),
-            matlab_exe=getattr(bs, "matlab_exe", "matlab"),
-            mrs_dir=getattr(bs, "mrs_dir", ""), **kw)
-
-        if emg:
-            emg_file = os.path.join(self.path, self.emg_filtered_normalised)
-            if not os.path.isfile(emg_file):
-                raise FileNotFoundError(f"no normalised EMG at {emg_file}")
-            cfg.emg_constr = True
-            cfg.emg_files = [emg_file]
-            cfg.emg_bounds = [-0.1, 0.1]
-            cfg.bounds_scale_emg = [0.5, 2.0]
-        if calibrate:
-            cfg.estimate_optimal_fibre_length = list(calibrate)
-            cfg.estimate_tendon_slack_length = list(calibrate)
-            cfg.lb_lMo_scaling, cfg.ub_lMo_scaling = 0.7, 1.5
-            cfg.lb_lTs_scaling, cfg.ub_lTs_scaling = 0.7, 1.5
-
-        try:
-            files = _mrs.run(cfg, replace=self.replace)
-            self._log(f"[Success] MRS completed. Results in {out_dir}", terminal=True)
-            return files
-        except Exception as e:
-            self._log(f"[Error] during MRS: {e}", terminal=True)
-            raise
 
     def run_energetics(self):
         """Run Metabolic Cost (Energetics) analysis for this trial.
@@ -8941,8 +8885,6 @@ def _install_stage_dirs(cls):
             key = "muscle_analysis"
         elif _name == "run_so":
             key = "static_optimisation"
-        elif _name == "run_mrs":
-            key = "mrs"
         elif _name == "run_rra":
             key = "rra"
         elif _name == "run_forward":

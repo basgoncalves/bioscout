@@ -20,7 +20,7 @@ from unittest import mock
 from bioscout.model import (format_text, geometry_refs, verify_model,
                                  verify_tree)
 from bioscout.model import geometry as _geometry
-from bioscout.model.cli import main as cli_main
+from bioscout.model.check_geometry import main as cli_main
 
 # --------------------------------------------------------------------------- #
 # fixtures

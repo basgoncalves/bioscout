@@ -3,12 +3,14 @@
 | File | What |
 |---|---|
 | `GPK_v4_020.osim` | 019f_k1 + smoothed `fem_pat` splines (`make_020.py`) |
+| `GPK_v4_020c.osim` | 020b + TFL femoral via point moved behind the knee axis (`make_020c.py`) |
 | `GPK_v4_020b.osim` | 020 + quadratic patella correction fitted to quadriceps moment arms (`make_020b.py`, coefficients `coef_020b.json`, refit with `fit_020b.py`) |
 
 Build:
 
     python make_020.py  ../v4_019_add_hip_ligaments/GPK_v4_019f_k1.osim GPK_v4_020.osim  --name GPK_v4_020
     python make_020b.py GPK_v4_020.osim GPK_v4_020b.osim --name GPK_v4_020b
+    python make_020c.py GPK_v4_020b.osim GPK_v4_020c.osim --name GPK_v4_020c
 
 Validation: `../../validation/compare_019f_k1_vs_020/`, `../../validation/compare_019f_k1_vs_020b/`.
 
@@ -103,3 +105,26 @@ Patellar tendon length (vaslat patella→tibia point), −140…+10°: 020 45.8�
   (< −100°): check patella–trochlea contact in the GUI for deep squat.
 - Fitted only to ChenFranklin2024 over −80…−10°; outside that it is extrapolated.
 - Confirm with OpenSim: compare-models 020 vs 020b; then H2R iteration as for 020.
+
+## GPK_v4_020c: TFL knee moment arm sign
+
+**Status:** built 2026-12-01. H2R scaled `gpk_v4_020c_scaled.osim` (= 020b scaled + `make_020c.py`), iteration
+`gpk_v4_020c` added to the H2R session.yaml. Not run yet.
+
+### Problem
+`tfl_<s>-P3` (femur, x = +0.0107 m) sits anterior to the knee axis, so TFL was a knee extensor (+9…+15 mm);
+ChenFranklin2024 gives a flexor of 7–16 mm (−20…−75°).
+
+### Change
+P3 x → −0.020 m, both sides (scaled models: x × −0.020/0.0107, keeps the femur scale). Nothing else.
+
+| P3 x (m) | +0.0107 | −0.010 | −0.015 | −0.0175 | **−0.020** | −0.0225 | −0.025 |
+|---|---|---|---|---|---|---|---|
+| TFL knee MA RMSE vs ChenFranklin2024 (mm) | 22.8 | 9.2 | 5.4 | 3.8 | **3.0** | 3.7 | 5.1 |
+
+pyosim moment arms, right knee. P3 is on the femur, so the hip moment arms are unchanged.
+
+### Validation still to do
+- OpenSim moment-arm check: `bioscout model validate -i GPK_v4_020c.osim` (TFL knee on the literature curve,
+  every other muscle identical to 020b).
+- H2R: `bioscout simulate $S --iteration gpk_v4_020c --replace exbiomec ma so`; compare knee JCF with 020b.

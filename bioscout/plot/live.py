@@ -392,7 +392,7 @@ def collect(trial):
     mom_files = [f for d in (so, ce, mo, mw, cm, *mw_variants) for f in glob.glob(os.path.join(d, "_MuscleMoments_*.sto"))]
     stamp = max([os.path.getmtime(v) for v in present.values()] +
                 [os.path.getmtime(f) for f in mom_files] + [0.0])
-    files = {}
+    files, skipped = {}, []
     for k, v in present.items():
         try:
             if k.endswith("_contrib.sto"):
@@ -404,6 +404,7 @@ def collect(trial):
             # say so: a silently dropped contributions file left the summary pages'
             # contribution panels empty (2026-11-25, missing scipy in that environment)
             print(f"  [summary] {os.path.basename(trial)}: {k} skipped ({type(e).__name__}: {e})")
+            skipped.append(k)
     try:
         mc = _moments_contrib(trial, "so", present.get("SO_StaticOptimization_force.sto"))
         if mc:
@@ -422,7 +423,8 @@ def collect(trial):
     except Exception:                       # noqa: BLE001
         emg_q = {}
     return dict(files=files, mass=float(cfg.get("body_mass") or 0), emgMap=emg_map, title=title,
-                side=side, stamp=stamp, emgQuality=emg_q)
+                side=side, stamp=stamp, emgQuality=emg_q,
+                sources=sorted(set(present.values()) | set(mom_files)), skipped=skipped)   # for the session-summary cache
 
 
 def _tid(p):

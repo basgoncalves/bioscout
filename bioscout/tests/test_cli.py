@@ -112,34 +112,6 @@ class TestRestructureStages1to4(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 p.parse_args(["model", "ma"])
 
-    def test_simulate_mrs_is_listed_and_intercepted(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            with self.assertRaises(SystemExit) as cm:
-                cli.build_parser().parse_args(["simulate", "--help"])
-        self.assertEqual(cm.exception.code, 0)
-        self.assertIn("mrs", out.getvalue())
-        # route() hands `simulate mrs ...` to bioscout.simulate.mrs.cli before
-        # argparse ever sees the tail.
-        import sys, types
-        fake = types.ModuleType("bioscout.simulate.mrs.cli")
-        seen = []
-        fake.main = lambda argv: seen.append(list(argv)) or 7
-        saved = {k: sys.modules.get(k) for k in ("bioscout.simulate", "bioscout.simulate.mrs",
-                                                  "bioscout.simulate.mrs.cli")}
-        sys.modules["bioscout.simulate.mrs.cli"] = fake
-        try:
-            kind, code = cli.route(["simulate", "mrs", "check", "--x"])
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    sys.modules.pop(k, None)
-                else:
-                    sys.modules[k] = v
-        self.assertEqual((kind, code), ("exit", 7))
-        self.assertEqual(seen, [["check", "--x"]])
-
-
     def test_verb_order_puts_simulate_before_session(self):
         """`session` reads what `simulate` writes, so it is listed after it."""
         order = [v for v in cli.VERBS if v in ("model", "simulate", "session")]

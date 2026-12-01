@@ -1,4 +1,4 @@
-# GPK hand-off (2026-11-30)
+# GPK hand-off (2026-12-01)
 
 State of the GPK generic-model work in `bioscout/models/generic/GPK`, validated against the Charité instrumented-implant data. Read this before continuing; details sit in the files it links.
 
@@ -19,6 +19,7 @@ State of the GPK generic-model work in `bioscout/models/generic/GPK`, validated 
 | GPK_v4_019f_k1_adductors_mvc_0 | `v4_019_add_hip_ligaments/` | 019f_k1 with all adductors at 0 N (test) | lowest P2 so far, 4.16 BW (not physiological) |
 | GPK_v4_020 | `v4_020/` | 019f_k1 + smooth patella kinematics | **built 2026-11-27, results pending** |
 | GPK_v4_020b | `v4_020/` | 020 + quadratic patella correction fitted to ChenFranklin2024 quadriceps moment arms | vasti/RF RMSE 1–2.4 mm (was 7–8); H2R run pending |
+| GPK_v4_020c | `v4_020/` | 020b + TFL femoral via point x +0.0107 → −0.020 m (`make_020c.py`) | TFL knee MA now a flexor, RMSE 22.8 → 3.0 mm (pyosim); H2R iteration `gpk_v4_020c` added, run pending |
 
 ## GPK_v4_019: hip ligaments
 

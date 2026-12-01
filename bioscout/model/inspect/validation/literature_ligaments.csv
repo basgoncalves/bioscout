@@ -1,0 +1,13 @@
+# Hip ligament reference values used by bioscout model validate (ligaments.py).
+# kind: stiffness = linear-region stiffness (N/mm, mean, sd); failure = load to failure (N, mean);
+#       moment = total passive ligament moment about hip_flexion (N m, low..high band at hip extension angles deg_lo..deg_hi).
+# 1 Hewitt JD et al. 2002, J Arthroplasty 17(1), doi:10.1054/arth.2002.27674 (human cadaver bone-ligament-bone)
+# 2 J Pediatr Orthop 2007;27(4):408-410, doi:10.1097/01.bpb.0000271332.66019.15 (immature porcine, pilot)
+# 3 Silder A et al. 2007 -- ~15-20 N m passive hip flexion moment in late stance (as used for hip_ligaments in model/edit/ops/passive.py)
+ligament,kind,mean,sd,lo,hi,deg_lo,deg_hi,ref
+iliofem_sup,stiffness,97.8,67.5,,,,,1
+iliofem_inf,stiffness,100.7,54.0,,,,,1
+ischiofem,stiffness,36.9,24.4,,,,,1
+lig_teres,stiffness,86.0,25.0,,,,,2
+lig_teres,failure,882,,,,,,2
+all,moment,,,15,20,-20,-10,3

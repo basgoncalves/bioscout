@@ -1,124 +1,160 @@
-# bioscout hand-off — Moco + JCF layout 3.2.1 (2026-11-23)
+# bioscout hand-off (2026-12-01)
 
-Context for the next session. Work came out of the Charité MSK validation
-(`C:\Users\Basilio\ucloud\Charite_Data`, see its `tests\hand-off.md` / `tests\summary.md`).
-Env: conda `msk311` (OpenSim 4.6 with Moco/CasADi).
+Where the work stopped and what still needs fixing. Version **3.3.3** (`bioscout/__init__.py`; `setup.py` reads it
+from there, `README.md` lines 7 and 116 carry it too -- update all on every bump).
+The previous hand-off (Moco, 3.2.1-3.3.0 layouts) is in git: `git show ebeaa16:bioscout/hand-off.md`.
+GPK model work has its own file: `bioscout/models/generic/GPK/hand-off.md`.
 
-## 1. MRS -> OpenSim Moco (`bioscout/simulate/moco/`)
+Rules that apply to every session: `CLAUDE.md` (never mix OpenSim and pyosim inside an iteration; `bioscout/pyosim`
+is mirrored in bioscout_web `py/pyosim` via `tools/sync_pyosim.py`). Bas commits and pushes himself (author Bas, no
+co-author line). New features are tested first on `example_data/orthoload/simulations/H1_orthoload/11_05_06`.
 
-MATLAB is not installed, so the Muscle Redundancy Solver was replaced by Moco (`MocoInverse`).
+## 1. State of the repo
 
-| file | content |
-|---|---|
-| `config.py` | `MocoConfig` dataclass (model, IK, GRF, time, out_path, trial_dir, jra_model, side, w_effort / w_emg / w_jcf, jcf_joint, emg_file / emg_map / emg_scale, reserve_leg=1, reserve_strong=1000, passive, lowpass=6, mesh_interval=0.02, max_iterations, tolerance); `to_json` / `from_json` (ignores unknown keys) |
-| `runner.py` | `check()`, `build_model()` (locked coords -> welds, WeldConstraints removed, other leg's muscles removed, DeGroote-Fregly rigid tendon, `<coord>_reserve` actuators), `run(cfg)` -> `moco_solution / _activation / _force.sto`, `moco_summary.json`, `moco.log` (C++ output redirected with `os.dup2`); calls `post.post()` when `cfg.trial_dir` is set |
-| `post.py` | after the solve: `muscle_analysis/_MuscleMoments_<dof>_moco.sto` (force x MA moment arm), `moco/muscle_moments_<side>.png` + `muscle_moments.csv` (same figure as SO), JRA -> `joint_contact_forces/setup_JRA_moco.xml`, `output_moco.sto`, `figures/jrf_moco.png` (Moco solid vs SO dashed) |
-| `cli.py` | `bioscout simulate moco check` / `run TRIAL [--model --time --side --out --mesh --w-effort --emg --w-emg --w-jcf --jcf-joint --passive --no-post --replace]` / `post TRIAL [--out]` |
+- **Committed:** `ebeaa16` "bioscout 3.3.2" (pyosim fixes, `bioscout run` removed, session summary Intro / folding /
+  ranked hover, trial header, `model validate -i/-o`, four new generic models, GPK v4_017-020b dev + validation).
+- **Not committed yet (2026-12-01):**
+  - `bioscout/model/inspect/__main__.py` -- `main(argv=None)` (fixes the `model validate` TypeError) + ligament step
+  - `bioscout/model/inspect/ligaments.py`, `validation/literature_ligaments.csv` -- new
+  - `bioscout/cli.py` -- `validate` help text
+  - `bioscout/user_settings.py` -- `log_run_gap`
+  - `README.md` -- version 3.3.2
+  - this file
+- **Local only** (`example_data/` is git-ignored): H2R `session.yaml` (`summary_intro`, iterations `rajagopal2015`,
+  `catelli_v4`, `fbm_deephip`, `hagen2026`, `lernagopal`, `gpk_v4_020b`, `gpk_v4_020b_pyosim`, arm actuators) and
+  `example_data/charite/setupFiles/setup_scale_rajagopal.xml`, `setup_scale_lernagopal.xml`.
+- **bioscout_web:** `py/pyosim` synced (`--check` passes); commit it there. Delete `.git/stale-index-lock-claude`.
+- **Scratch to clear:** `_dbg/`, `_stage/` at the repo root.
+- `bioscout/models/generic/FBM_DeepHipMuscles/geom/` (3.7 MB meshes) is not ignored (only `Geometry/` is).
 
-Commands:
+## 1b. Session 2026-12-01 (3.3.3, not committed, never run with OpenSim)
+
+- **GPK_v4_020c** (`models/generic/GPK/dev/v4_020/make_020c.py`): TFL femoral via point x +0.0107 -> -0.020 m,
+  knee MA RMSE vs ChenFranklin2024 22.8 -> 3.0 mm (pyosim). H2R scaled model + iteration `gpk_v4_020c` added.
+- **CLI:** `FORWARDS` table in `cli.py` replaces the hand-written forwards in `route()`; `model check` and
+  `model validate` forward their whole tail (`-i` -> `--model`, every inspect `all` option reachable);
+  `model/cli.py` -> `model/check_geometry.py`; `--model` hijack removed from `__main__.py`.
+  `simulate scale` says "kept existing ..." when it skips.
+- **MRS removed from code** (cli, `core/analysis.py` run_mrs + layout paths, settings, test). Bas: `git rm -r
+  bioscout/simulate/mrs docs/MRS.md`.
+- **SO actuators:** a coordinate no muscle crosses (and not pelvis / weld-loop) that only `default` covers gets
+  `uncrossed:` (default `110pct`) -- `muscle_crossed_coordinates()` in `simulate/so_actuators.py`.
+- **Session summary cache:** `4_outputs/.session_summary_cache.json`, per trial, keyed on result-file +
+  folder mtimes (H1: 7.2 s -> 1.4 s). Trials with a file that failed to read are not cached.
+- **Trial pages:** ranked contribution hover on the total line (as on the session page).
+- **log_run_gap** default 15 -> 0 (one log per command).
+- 6 failures in `tests/test_cli.py` predate this session (stale tests: `project` verb, `lab`, help checks).
+- Still open from section 3: 3.1 item 1 (single entry point / batch runner move), 3.3 (reserve split method),
+  3.5 none, 3.6, 3.7, 3.8, GPK 019 ligament fixes.
+
+## 2. Written but never run (no OpenSim in the assistant's shell) -- check these first
+
+| Change | Where | How to check |
+|---|---|---|
+| `model validate` argv fix | `model/inspect/__main__.py` | `bioscout model validate -i <scaled.osim>` |
+| Hip ligament validation | `model/inspect/ligaments.py` | same command on `gpk_v4_019f_k1_scaled.osim`; expect `ligaments.csv`, `ligament_checks.csv`, `ligament_rom.png`, `ligament_moment.png`; teres and ischiofemoral should warn |
+| Trial header `[trial] STEP -> output folder` | `utils/shared.py` `trial_header`, `session/iteration.py` `_in_step_log` | any `bioscout simulate` run |
+| Session summary: Intro (`summary_intro`), foldable sections, ranked % hover | `plot/session_summary.py`, `plot/summary_web/sessionhtml.js` | `bioscout plot session_summary $S`, open the page |
+| pyosim weld-loop lock, uniform time grid | `pyosim/model.py`, `pyosim/id.py`, `pyosim/so.py` | rerun `gpk_v4_020b_pyosim` from IK: `--replace exbiomec ma so` (old results are invalid) |
+| Arm / toe actuators for the literature models | H2R `session.yaml` | `--replace so` on `rajagopal2015 catelli_v4 fbm_deephip hagen2026`; hip JCF should drop from ~10 BW |
+| `log_run_gap` setting | `user_settings.py` | `bioscout settings set log_run_gap 0` |
+| GPK 020c | `GPK/dev/v4_020/` | `bioscout model validate -i .../GPK_v4_020c.osim`; `simulate $S --iteration gpk_v4_020c exbiomec ma so` |
+| CLI forwards | `cli.py` `FORWARDS` | `bioscout model check`, `model validate -i X --no-strength`, `plot session_summary $S` |
+| uncrossed reserves | `so_actuators.py` | `--replace so` on a Rajagopal-type iteration: `actuators_so.xml` arm reserves = 110 % peak ID |
+
+## 3. Fixes needed
+
+### 3.1 CLI structure (review 2026-12-01)
+1. **Two entry points.** `bioscout.exe` -> `cli.py:main` (1408 lines, verb grammar). `python -m bioscout` ->
+   `__main__.py:main` (1817 lines: old flag CLI, batch mode, `run_gui_mode`, TPS mode). `cli.main` forwards to
+   `__main__` for the old spellings, so the two can behave differently for the same command.
+   Fix: `__main__.py` = `from bioscout.cli import main`; move the batch runner (`run_batch_mode`,
+   `_run_one_session`, ...) to its own module; check whether `run_gui_mode` is dead (desktop GUI was removed).
+2. **`--model` hijack** (`__main__.py` ~line 81): any command containing `--model` (except `plot jcf`) is sent to
+   the mesh check. `python -m bioscout model validate --model X` runs the wrong tool. Remove.
+3. **`model check` options declared twice:** `cli.py` 143-151 and 860-870 rebuild the argv for `model/cli.py`.
+   Fix: forward the tail like `mri2msk`; rename `model/cli.py` (it is only the geometry check) to
+   `model/check_geometry.py`; update `model/__main__.py`, `tests/test_model.py`.
+4. **`model validate`** rebuilds an argv from three options (`cli.py` ~963); the inspect `all` command has more
+   (`--no-ligaments`, `--no-strength`, `--lit`, `-n`, ...) that cannot be reached. Forward the tail.
+5. **16 hand-written forwards** in `route()` (`cli.py` 1245-1324), each paired with a stub
+   `add_parser(..., add_help=False)`. Replace with one table `{("plot", "jcf"): "bioscout.plot.jcf:main", ...}`
+   that also generates the help entries.
+6. **MRS still wired** (MATLAB solver, replaced by Moco): `cli.py` line 70 alias, 310-315, 1270-1273;
+   `simulate/mrs/`; `core/analysis.py` `run_mrs`, layout paths; `settings.py` `enable_mrs`, `mrs_dir`,
+   `matlab_exe`; `tests/test_cli.py`; `docs/MRS.md`. Bas runs the `git rm`.
+7. Other sub-module CLIs (`model/edit/cli.py` 480 lines, `model/moment_arms/cli.py` 429, `model/tps/cli.py`,
+   `model/mri2msk/cli.py`, `simulate/moco/cli.py`) own their parsers and are forwarded whole: fine. Check
+   `edit`, `tune-ma`, `tps` in `cli.py` for options copied from them.
+
+### 3.2 Logging
+- `simulate scale` on an existing model prints only "ok"; the "model exists (replace=True rebuilds)" line goes to
+  the log. Show skips in the terminal.
+- One log per command vs grouped: now a setting (`log_run_gap`, default 15 min). Bas leaned towards one per
+  command; decide and change the default. A "one log per calendar day" mode does not exist.
+
+### 3.3 JCF contributions: reserve / unbalanced-torque artefact
+- `core/jcf_contributions.py` `split_reserves` reruns JRA with reserve columns zeroed. OpenSim's JRA derives
+  accelerations from the applied forces, so removing a torque gives fictitious accelerations and a force change at
+  other joints (0.5 BW "Reserve actuators" at the hip from a 5 N m knee-adduction reserve in `gpk_v4_020b`).
+- Same mechanism made the hip JCF ~10 BW for models with muscle-less arms (arm reserves pinned at 1 N m).
+- Fix: prescribe the IK accelerations in the split runs (or compute the split analytically); until then the
+  "Reserve actuators" share is not a physical load.
+
+### 3.4 SO actuators
+- A coordinate no muscle crosses (arms, mtp) gets the 1 N m `default` reserve and saturates. Make
+  `simulate/so_actuators.py` give such coordinates `110pct` automatically; then drop the per-model lines from
+  session.yaml.
+
+### 3.5 Session summary speed
+- Done: contribution grouping per source instead of per row; zlib level 6.
+- Left: every rebuild re-reads all iteration x trial folders (~1000 file opens, 13 000 stat calls for 36 runs).
+  Cache each trial's collected payload keyed on file mtimes.
+- Trial pages (`summary_web/summaryhtml.js`) still have the old hover; port the ranked hover.
+
+### 3.6 Scaled-model validation (asked for, not built)
+- `scale` writes `scale_setup.xml`, `static_pose.mot`, `marker_experimental_jc.trc` flat into
+  `models/personalised/<subject>/<session>/`, overwritten by the last iteration scaled; scale factors are one file
+  per engine. Wanted: a folder per scaled model (`<name>_scaled/`) with its own scale files, static marker errors,
+  scale-factor table, muscle check vs generic, and a `validation.html`. `model validate` already writes
+  `validation/<model>/` next to the model; merge the two.
+
+### 3.7 Project folder names (decision pending)
+- `bioscout init` creates `generic models/` beside `models/personalised/`. Options: `models/generic` +
+  `models/personalised` (keeps every `model_scaled:` path) or `models_generic` + `models_personalised`.
+  Hard-coded in `core/analysis.py` (~374-388), `lab/web_engine.py` (5 places), the init template.
+
+### 3.8 pyosim
+- Weld-constraint loops: coordinates inside are locked at their default (`Model._weld_loop_coords`,
+  `model.weld_locked`). Correct only when the loop closes at the default (GPK, Lernagopal). No constraint solver.
+- pyosim JRA has no weld reaction: knee medial / lateral split is not modelled.
+- `cmc.py` relies on the same lock (untested).
+- SO now warns when SLSQP does not converge; it still keeps the last iterate for that frame.
+
+### 3.9 GPK (details in `models/generic/GPK/hand-off.md`, update it)
+- 020b: quadriceps knee moment arms match ChenFranklin2024 in OpenSim (`validation/compare_019f_k1_vs_020b`).
+  Still to do: H2R results vs 019f_k1 / 020, patella-trochlea check in deep flexion (correction sits on its
+  10 deg / 5 mm bounds).
+- TFL knee moment arm has the wrong sign (via point `(0.0107, -0.405, 0.0324)` on the femur is anterior to the
+  knee axis); x = -0.015...-0.02 gives a flexor arm near the literature. Proposed as 020c, not built.
+- 019 ligaments: teres resting length and rotation direction, ischiofemoral engage pose.
+- `GPK/dev/README.md` has no 019 section (the summary Intro therefore skips it).
+
+## 4. Commands
+
 ```bash
-bioscout simulate moco run <trial> --side l --mesh 0.05            # effort only
-bioscout simulate moco run <trial> --emg <emg.mot> --w-emg 1 --w-jcf 1e-3
-bioscout simulate moco post <trial>                                 # JRA + figures for an existing solve
+S=/c/Git/bioscout/example_data/charite/simulations/H2R/11_08_15
+
+# literature models after the arm-actuator change
+for I in rajagopal2015 catelli_v4 fbm_deephip hagen2026; do bioscout simulate $S --iteration $I --replace so || break; done
+# pyosim iteration after the weld-lock change
+bioscout simulate $S --iteration gpk_v4_020b_pyosim --replace exbiomec ma so
+bioscout plot session_summary $S
+bioscout plot model_summary $S gpk_v4_020b gpk_v4_020b_pyosim      # -> 4_outputs/
+
+# commit what is pending
+cd /c/Git/bioscout
+git add README.md bioscout/hand-off.md bioscout/cli.py bioscout/user_settings.py bioscout/model/inspect
+git commit --author="Bas <basgoncalves@hotmail.com>" -m "model validate: argv fix + hip ligament checks; log_run_gap setting; hand-off"
+git push
 ```
-
-Known issues / decisions:
-- JRA input `moco/moco_force_jra.sto` = moco_force + zero columns for every model actuator Moco did not solve
-  (other leg, model's own reserves/residuals). Without it the hip JCF came out ~230-270 BW.
-- Reserves already in the model are not added again (duplicate names broke the JRA).
-- Default time window = IK range shrunk by one frame (Moco's filtered kinematics end slightly early).
-- EMG `addScaleFactor` segfaults -> `emg_scale=None` by default. `w_jcf` 1e-2 does not converge; 1e-3 OK.
-- `analyzeMocoTrajectorySpatialVec` with createRep segfaults (avoided).
-- Mesh 0.02 is slow on the PC (plain ~15 min, EMG+JCF ~30 min); 0.05 ~1-2 min.
-
-Results so far:
-- Charité H2R `gpkv4_handsfield_pct05/Gehen_01`: plain Moco 2nd hip peak 5.42 BW; `w_jcf 1e-3` 4.53-4.55 BW (in vivo 2.87).
-  EMG+JCF run (w_emg 1, w_jcf 1e-3, mesh 0.02) in `.../Gehen_01/moco`, plain run in `.../Gehen_01/moco_plain`.
-  `bioscout simulate moco post Gehen_01` still to be run there by the user.
-- orthoload `H1_orthoload/11_05_06/3_iterations/gpk_v4_017/Walking_01` (left, effort, mesh 0.05, 66 s):
-  hip 2.27 BW (SO ~2.1, in vivo 2.38), knee 2.89, ankle 5.56. Muscle moments: ankle/subtalar/knee adduction
-  RMSE 0-3 %; hip adduction/rotation and knee flexion 17-23 % (reserves, mostly swing).
-
-## 2. Removing MRS (TODO, after Moco is confirmed)
-- delete `simulate/mrs`; `core/analysis.py`: `run_mrs` -> `run_moco`, `LAYOUT_DIRS["mrs"]`, `mrs_*` layout paths,
-  `_install_stage_dirs`; `settings.py`: `enable_mrs`, `mrs_dir`, `matlab_exe`; `cli.py` mrs parser/route/NESTED;
-  `tests/test_cli.py`; `simulate/__init__.py` docstring; `session/iteration.py` comment; `docs/MRS.md`.
-- User deletes `C:\Git\MuscleRedundancySolver` and runs the `git rm` himself.
-
-## 3. joint_contact_forces layout 3.2.1 (`__version__ = "3.2.1"`)
-
-```
-joint_contact_forces/
-    output_so.sto output_ceinms.sto output_moco.sto output_cmc.sto setup_JRA_*.xml out.log
-    figures/        jrf_so.png jrf_so_vs_ceinms.png jrf_moco.png jrf_so_vs_cmc.png
-    contributions/  contributions_<t>.sto/.png (+ legacy contributions_<t>/ detail folders)
-    coverage/       jrf_<origin>_coverage_<plane>.png
-```
-- Single source of names: `simulate/jra_files.py` (`figure()`, `coverage()`, `contributions()`, `ensure_parent()`,
-  `subfolder_for()`, `pick()` = falls back to legacy names and the flat location, `needs_update()`, `migrate_dir()`).
-- Writers changed: `core/analysis.py` (SO / CEINMS / CMC figures, contributions), `plot/jcf_coverage.py`, `moco/post.py`.
-- Readers changed: `plot/model_summary.py`, `plot/jcf_coverage.py`, `core/jcf_contributions.py` (`_measured_for`),
-  `session/iteration.py`, `model/mri2msk/postwarp.py` + `gui_postwarp.py`, `devtools/bench.py`;
-  Charité `code/`: `actuators_so/plot.py`, `actuators_so/contrib_so_vs_ceinms.py`, `charite_tools/compare.py`,
-  `charite_tools/knee_video.py`, `muscle_sensitivity/ceinms_vs_so/build.py`, `muscle_sensitivity/rf_wrap/subjects.py`.
-- New `session/update.py` + top-level verb: `bioscout update [ROOT ...] [--dry-run] [-v]` — finds trials in an old
-  layout (SO legacy names, JRA legacy names/flat files), migrates them, writes `<trial>/.bioscout_layout` (3.2.1).
-  Opening a trial also migrates it automatically (`_apply_layout` -> `jra_files.migrate_dir`).
-- Tested on a mock folder and the orthoload copy only; SO/CEINMS/CMC writers and the Charité scripts are
-  syntax-checked, not run end-to-end.
-
-TODO:
-```bash
-python -m bioscout update C:/Git/bioscout/example_data/orthoload/simulations --dry-run -v
-python -m bioscout update C:/Git/bioscout/example_data/orthoload/simulations
-python -m bioscout update C:/Users/Basilio/ucloud/Charite_Data/tests/_data/simulations
-```
-- set the version in `C:\Git\bioscout\pyproject.toml` to 3.2.1 if it has one; commit.
-- first real SO + contributions + CEINMS run -> check files land in figures/ contributions/ coverage/.
-
-## 4. Charité tests this session (details in `Charite_Data/tests/montecarlo/summary.md`)
-- Monte Carlo (Kainz et al. 2024) tests 01-04 in `tests/montecarlo/_results/test_0x_*`, overview
-  `montecarlo_overview.pdf`. H2R Gehen_01 hip 2nd peak (in vivo 2.87 BW) cannot be reached by muscle coordination:
-  floor 4.35 BW (paper reserves), 3.42 (20 % reserves), 3.56 (hip-flexion reserve), EMG+JCF QP 4.35 at λ=100.
-- Best examples for slides: hip `gpkv4_ipwrapT_a20` (muscle_sensitivity/3_iliopsoas_moment_arm, hip RMSE 1.06 -> 0.65 BW);
-  knee: no muscle change helps, best is reserves (`gpkv4_res40`, 0.39 BW); `gpkv4_hf_ipweak_pct50` is a reserve effect.
-
-## 5. JRA figures (part of 3.3.0)
-- JRA figures back in `joint_contact_forces/`, renamed `jra_*`: `jra_so.png`, `jra_moco.png`, `jra_so_vs_moco.png`,
-  `jra_so_vs_ceinms.png`, `jra_so_vs_cmc.png`. No `figures/` subfolder any more.
-- `contributions/contributions_<t>.*` -> `contributions/<t>.*` (`so.sto`, `so.png`, ...). `coverage/` unchanged.
-- `jra_files.migrate_dir` also migrates 3.2.1 folders; `pick()` finds 3.2.1 / flat / legacy names.
-- Moco figures now use `Analyse.plot_jra_comparison` (same as SO): new args `primary=` (solid .sto) and `sides=`.
-  `jra_moco.png` = both legs + in vivo; contralateral leg has zero muscle forces in Moco (GRF/inertia only).
-- Moco is still NOT a session stage (`bioscout simulate moco` = per-trial only) -- next TODO.
-
-## 5. Moco contributions (added 17:30)
-- `moco/post.py` `contributions()` runs the same superposition as SO (`core/jcf_contributions.decompose` +
-  `split_reserves`, which got a `force_set=` argument) on `moco_force_jra.sto` with `moco_reserves.xml`
-  -> `joint_contact_forces/contributions/contributions_moco.sto/.png`. BW from session.yaml `body_mass`.
-- orthoload Walking_01: done (~30 min serial in the cloud container; parallel on the PC is faster).
-- Check: in vivo hip curve on that trial is high (~2.2 BW) at 0-15 % while the left foot is in swing ->
-  in vivo side / time alignment of `invivo_jcf.mot` worth a look.
-
-## 6. Layout 3.3.0 — muscle_forces/<method>/ (2026-11-23)
-- `simulate/mf_files.py` = single source: `method_dir()`, `moments()`, `pick()` (falls back to the old place),
-  `find()`, `migrate_trial()`, `summarise()`.
-- static_optimisation/ -> muscle_forces/so, ceinms/ -> muscle_forces/ceinms, moco/ -> muscle_forces/moco,
-  mew/ -> muscle_forces/mew, forward_simulation/cmc -> muscle_forces/cmc (forward replay stays in forward_simulation/forward).
-- muscle_analysis/_MuscleMoments_<dof>_<m>.sto -> muscle_forces/<m>/_MuscleMoments_<dof>.sto.
-- Summary in muscle_forces/: muscle_moments_<m>.png (R + L), muscle_moments_compare.png (ID vs muscle total per
-  method), muscle_moments.csv (one row per method x coordinate). Reserve = SO's <dof>_reserve column; for every other
-  method ID - sum of muscle moments (Moco's reserve columns are controls, not N·m).
-- Migration rewrites RELATIVE paths in the trial's setup .xml files (setup_SO.xml, setup_JRA_*.xml) and the
-  trial_settings CEINMS forces path. Runs via `bioscout update` and automatically when a trial is opened.
-- Tested: migration + summary on a copy of orthoload Walking_01 (SO + Moco). NOT run: SO/CEINMS/mew/CMC writers
-  end-to-end (no OpenSim here); Charité code/ scripts still use static_optimisation/ and _MuscleMoments_*_so paths.
-
-## 7. JRA output names (part of 3.3.0, 2026-11-24)
-- JRA outputs renamed `output_<origin>.sto` -> `jra_<origin>.sto` (data and figure share the stem: jra_so.sto / jra_so.png).
-  `jra_files.output()` is the single source; `pick()` falls back to output_* and Analyse_JRA_ReactionLoads_*;
-  `migrate_dir` renames (bioscout update / opening a trial). Charité code/ scripts still read output_*.sto.
-
-
-## Version
-Everything above (3.2.1 work, JRA figure names, muscle_forces/, jra_*.sto) ships together as **bioscout 3.3.0** (layout 3.3.0).

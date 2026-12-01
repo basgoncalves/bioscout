@@ -10,7 +10,7 @@ Commands:
   fibre     model fascicle length & pennation vs literature   --model M --lit CSV --out DIR
   strength  isometric (and isokinetic) joint strength vs literature MVC bands
   all       FULL validation in one folder: moment arms + fibre length/pennation +
-            isometric + isokinetic strength.  --model M  (data auto-resolved)
+            isometric + isokinetic strength + hip ligaments (when the model has any).  --model M  (data auto-resolved)
 
 Each delegated command is also runnable directly, e.g.
   python -m bioscout.model.inspect.run_moment_arm_inspection --model model.osim
@@ -85,6 +85,7 @@ def _run_all(rest):
     p.add_argument("--no-fibre", dest="fibre", action="store_false", default=True)
     p.add_argument("--no-strength", dest="strength", action="store_false", default=True)
     p.add_argument("--no-isokinetic", dest="isok", action="store_false", default=True)
+    p.add_argument("--no-ligaments", dest="ligaments", action="store_false", default=True)
     a = p.parse_args(rest)
 
     data_dir = os.path.dirname(LITERATURE_MOMENT_ARMS_CSV)   # the validation/ folder
@@ -104,6 +105,12 @@ def _run_all(rest):
         S.run_strength(a.model, scsv, groups, out, side=a.side, n=40)
         if a.isok:
             S.run_isokinetic(a.model, scsv, groups, scsv, out, side=a.side)
+    if a.ligaments:                       # only does anything when the model has Ligaments
+        from .ligaments import run_ligament_validation
+        try:
+            run_ligament_validation(a.model, out, side=a.side)
+        except Exception as e:                                   # noqa: BLE001
+            print(f"[ligaments] failed: {type(e).__name__}: {e}")
     print(f"[all] done -> {out}")
 
 
@@ -128,12 +135,15 @@ _INLINE = {"fibre": _run_fibre, "strength": _run_strength, "all": _run_all,
            "motion": _run_motion}
 
 
-def main():
+def main(argv=None):
+    """argv: [command, args...]; None = sys.argv[1:] (`python -m bioscout.model.inspect ...`).
+    `bioscout model validate` calls it with a list."""
+    args = list(sys.argv[1:] if argv is None else argv)
     known = set(_COMMANDS) | set(_INLINE)
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help") or sys.argv[1] not in known:
+    if not args or args[0] in ("-h", "--help") or args[0] not in known:
         print(__doc__)
-        sys.exit(0 if (len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help")) else 2)
-    cmd, rest = sys.argv[1], sys.argv[2:]
+        sys.exit(0 if (args and args[0] in ("-h", "--help")) else 2)
+    cmd, rest = args[0], args[1:]
     if cmd in _INLINE:
         _INLINE[cmd](rest)
         return

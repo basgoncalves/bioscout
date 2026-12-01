@@ -4,7 +4,6 @@
                  RRA, IAA, energetics, body kinematics) -- and the trc/mot/grf/
                  xml input prep that feeds them
     ceinms/      CEINMS calibration and execution (binaries under bin/)
-    mrs/         the KU Leuven Muscle Redundancy Solver (`simulate mrs`)
     gapfill.py   marker gap filling, run before IK needs complete markers
     mew/         muscle extrapolation web -- Python CEINMS/SO: muscle forces
                  from a model + kinematics, raised by ID/EMG/calibration

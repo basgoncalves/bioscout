@@ -337,9 +337,18 @@ function lay(title, y, extra = {}) { return { title: { text: title, font: { size
 function stack(t, groups, key) {
   const tr = [], names = Object.keys(groups).sort((a, b) => (ORDER.indexOf(a) + 99 * (ORDER.indexOf(a) < 0)) - (ORDER.indexOf(b) + 99 * (ORDER.indexOf(b) < 0)));
   for (const g of names) { const y = groups[g], col = GC[g] || "#999", nm = g.replace(/_/g, " ");
-    tr.push({ x: t, y: y.map((v) => Math.max(0, v || 0)), name: nm, legendgroup: key + g, stackgroup: key + "pos", mode: "none", fillcolor: col, line: { width: 0 }, hovertemplate: nm + ": %{customdata:.2f}<extra></extra>", customdata: y });
+    tr.push({ x: t, y: y.map((v) => Math.max(0, v || 0)), name: nm, legendgroup: key + g, stackgroup: key + "pos", mode: "none", fillcolor: col, line: { width: 0 }, hoverinfo: "skip" });
     tr.push({ x: t, y: y.map((v) => Math.min(0, v || 0)), name: nm, legendgroup: key + g, showlegend: false, stackgroup: key + "neg", mode: "none", fillcolor: col, line: { width: 0 }, hoverinfo: "skip" }); }
   return tr; }
+// hover text per time point: every group ranked by |contribution|, value and % of the sum of the positive
+// contributions (what the stack adds up to), as on the session page; carried by the total line
+function rankHover(groups, n, unit) {
+  const gs = Object.entries(groups).filter(([, y]) => y && y.some((v) => Math.abs(v || 0) > 1e-4));
+  return Array.from({ length: n }, (_, i) => {
+    const rows = gs.map(([g, y]) => [g, y[i] || 0]).filter(([, v]) => Math.abs(v) > 1e-3).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    const pos = rows.reduce((a, [, v]) => a + Math.max(0, v), 0) || 1;
+    return rows.map(([g, v]) => \`<span style="color:\${GC[g] || "#999"}">■</span> \${g.replace(/_/g, " ")}: \${v.toFixed(2)} \${unit} (\${(100 * v / pos).toFixed(0)}%)\`).join("<br>"); }); }
+const rankLine = (tr, groups, unit) => Object.assign(tr, { text: rankHover(groups, tr.y.length, unit), hovertemplate: "<b>%{fullData.name} %{y:.2f} " + unit + "</b><br>%{text}<extra></extra>" });
 const P = (id, tr, l) => { Plotly.react(id, tr, l, { responsive: true, displaylogo: false }); hookCursor(id); };
 const methods = () => (st.mode === "compare" ? keys.filter((k) => st.pick.has(k)) : [st.mode]);
 function ui() { if (V.open) setTimeout(v3tabs, 0);
@@ -412,12 +421,12 @@ function draw() {
   for (const j of ["hip", "knee", "ankle"]) { const o = S.joints[j]; let tr = [];
     const iv = D.invivo && (!D.invivo.side || D.invivo.side === st.side) ? D.invivo.joints[j] : null, jf = (y) => (iv && y ? fitTxt(fit(iv.t, iv.y, t, y)) : "");
     const mf = (k) => { const r = o.m[k] || {}; return o.idMoment && r.momTotal ? fitTxt(fit(t, o.idMoment, t, r.momTotal)) : ""; };
-    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.momGroups || {}, "m"); if (r.momTotal) tr.push({ x: t, y: r.momTotal, name: "muscles total" + mf(ms[0]), mode: "lines", line: { color: FG, width: 1.5, dash: "dot" } }); }
+    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.momGroups || {}, "m"); if (r.momTotal) tr.push(rankLine({ x: t, y: r.momTotal, name: "muscles total" + mf(ms[0]), mode: "lines", line: { color: FG, width: 1.5, dash: "dot" } }, r.momGroups || {}, U.m)); }
     else for (const k of ms) { const r = o.m[k] || {}; if (r.momTotal) tr.push({ x: t, y: r.momTotal, name: D.methods[k].label + " muscles" + mf(k), mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
     if (o.idMoment) tr.push({ x: t, y: o.idMoment, name: "inverse dynamics", mode: "lines", line: { color: FG, width: 2.5 } });
     P("mom_" + j, tr, lay(\`\${j} flexion moment by muscle group\${ms.length === 1 ? " · " + (D.methods[ms[0]] || {}).label : ""}\`, U.m));
     tr = [];
-    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.jcfGroups || {}, "c"); if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF|" + jf(r.jcf), mode: "lines", line: { color: FG, width: 2.5 } }); }
+    if (ms.length === 1) { const r = o.m[ms[0]] || {}; tr = stack(t, r.jcfGroups || {}, "c"); if (r.jcf) tr.push(rankLine({ x: t, y: r.jcf, name: "|JCF|" + jf(r.jcf), mode: "lines", line: { color: FG, width: 2.5 } }, r.jcfGroups || {}, U.f)); }
     else for (const k of ms) { const r = o.m[k] || {}; if (r.jcf) tr.push({ x: t, y: r.jcf, name: "|JCF| " + D.methods[k].label + jf(r.jcf), mode: "lines", line: { color: MC[k], width: 2.5, dash: DASH[k] } }); }
     P("con_" + j, tr, lay(\`\${j} contact force by muscle group\${ms.length === 1 ? " · " + (D.methods[ms[0]] || {}).label : ""}\`, U.f)); }
   // 6: muscle dynamics, one row per muscle

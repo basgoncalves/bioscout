@@ -311,7 +311,11 @@ PELVIS_ACTUATORS = {
 }
 LUMBAR_NAMES = {"lumbar_extension": "lumbar_ext", "lumbar_bending": "lumbar_bend",
                 "lumbar_rotation": "lumbar_rot"}
-SPEC_KEYS = {"default", "controls"}
+SPEC_KEYS = {"default", "controls", "uncrossed"}
+#: what a coordinate no muscle crosses (arms, mtp, ...) gets when only `default` covers it:
+#: a 1 N*m default reserve would saturate there and push its load onto other joints
+#: (hip JCF ~10 BW with muscle-less arms). Override with `uncrossed:` in the spec.
+UNCROSSED_DEFAULT = "110pct"
 
 
 def is_spec(value):
@@ -365,6 +369,54 @@ def model_coordinates(osim_path):
     return out, com
 
 
+def muscle_crossed_coordinates(osim_path):
+    """Coordinates spanned by at least one muscle path (plain XML).
+
+    A muscle crosses a joint when its path points lie both inside and outside the
+    joint's child subtree. Every coordinate of that joint counts as crossed."""
+    root = ET.parse(osim_path).getroot()
+    strip = lambda s: (s or "").strip().split("/")[-1]
+    # joints: child body -> (parent body, [coordinates])
+    parent, coords_of = {}, {}
+    js = root.find("./Model/JointSet/objects")
+    for j in (js if js is not None else []):
+        pf = strip(j.findtext("socket_parent_frame")); cf = strip(j.findtext("socket_child_frame"))
+        frames = {f.get("name"): strip(f.findtext("socket_parent")) for f in j.iter("PhysicalOffsetFrame")}
+        pb, cb = frames.get(pf, pf), frames.get(cf, cf)
+        parent[cb] = pb
+        coords_of[cb] = [c.get("name") for c in j.iter("Coordinate")]
+    def ancestors(b):
+        out = []
+        while b in parent and b not in out:
+            out.append(b); b = parent[b]
+        return out
+    crossed = set()
+    fs = root.find("./Model/ForceSet/objects")
+    for m in (fs if fs is not None else []):
+        pts = m.find(".//PathPointSet/objects")
+        if pts is None:
+            continue
+        bodies = {strip(p.findtext("socket_parent_frame")) for p in pts}
+        bodies.discard("")
+        if len(bodies) < 2:
+            continue
+        chains = {b: set(ancestors(b)) for b in bodies}
+        for cb in set().union(*chains.values()):
+            inside = [b for b in bodies if cb in chains[b]]
+            if inside and len(inside) < len(bodies):
+                crossed.update(coords_of.get(cb, []))
+    # coordinates closed by a weld-constraint loop (GPK/Lernagopal condyles) are carried
+    # by the constraint, not by a reserve: report them as crossed so they keep their spec
+    for w in root.iter("WeldConstraint"):
+        welded = {strip(w.findtext(s)) for s in ("socket_frame1", "socket_frame2")}
+        welded |= {strip(f.findtext("socket_parent")) for f in w.iter("PhysicalOffsetFrame")}
+        welded |= {f.get("name") for f in w.iter("PhysicalOffsetFrame")}
+        for cb, cs in coords_of.items():
+            if cb in welded:
+                crossed.update(cs)
+    return crossed
+
+
 def _lookup(spec, coord, act):
     for k in (coord, act, coord[:-2] if coord[-2:] in ("_r", "_l") else None):
         if k and k in spec:
@@ -400,6 +452,10 @@ def build_from_spec(spec, model_path, id_sto, out_xml, t0=None, t1=None, floor=1
     doc = ET.Element("OpenSimDocument", Version="40600")
     objs = ET.SubElement(ET.SubElement(doc, "ForceSet", name="so_actuators_spec"), "objects")
     rows, missing = [], []
+    try:
+        crossed = muscle_crossed_coordinates(model_path)
+    except Exception:
+        crossed = None
     for c in coords:
         kind_tag, axis = "CoordinateActuator", None
         if c in PELVIS_ACTUATORS:
@@ -407,6 +463,10 @@ def build_from_spec(spec, model_path, id_sto, out_xml, t0=None, t1=None, floor=1
         else:
             act = LUMBAR_NAMES.get(c, f"{c}_reserve")
         key, v = _lookup(spec, c, act)
+        if (key == "default" and crossed is not None and c not in crossed
+                and c not in PELVIS_ACTUATORS and d is not None
+                and any(f"{c}_{s}" in d.columns for s in ("moment", "force"))):
+            key, v = "uncrossed", spec.get("uncrossed", UNCROSSED_DEFAULT)
         if key is None:
             missing.append(c)
             continue

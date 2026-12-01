@@ -134,7 +134,53 @@ def _intro(ses, spec):
     return out
 
 
-def collect_session(ses, log=None):
+CACHE = os.path.join("4_outputs", ".session_summary_cache.json")
+
+
+def _watch_dirs(ses, tdir):
+    """Folders whose mtime changes when a result file appears/disappears for this trial."""
+    tn = os.path.basename(tdir)
+    out = [tdir, os.path.join(ses, "2_experimental", tn)]
+    for sub in ("external_biomechanics", "muscle_analysis", "joint_contact_forces", "muscle_forces"):
+        d = os.path.join(tdir, sub)
+        out.append(d)
+        if sub in ("muscle_forces", "joint_contact_forces") and os.path.isdir(d):
+            out += [e.path for e in os.scandir(d) if e.is_dir()]
+    return out
+
+
+def _signature(paths):
+    sig = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            sig.append([p, st.st_mtime_ns, st.st_size])
+        except OSError:
+            sig.append([p, None, None])
+    return sig
+
+
+def _load_cache(ses):
+    try:
+        with open(os.path.join(ses, CACHE), encoding="utf-8") as fh:
+            c = json.load(fh)
+        return c if c.get("v") == 1 else {"v": 1, "trials": {}}
+    except Exception:                                            # noqa: BLE001
+        return {"v": 1, "trials": {}}
+
+
+def _save_cache(ses, cache):
+    p = os.path.join(ses, CACHE)
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(cache, fh)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
+def collect_session(ses, log=None, use_cache=True):
     """{title, side, mass, iterations:[...], trials:[{it, trial, task, z}]} for a session folder."""
     from bioscout.plot.live import _cfg, collect
     ses = os.path.abspath(str(ses))
@@ -147,6 +193,12 @@ def collect_session(ses, log=None):
     out["emgQuality"] = _emg_quality(ses)
     out["notes"] = str(cfg.get("summary_notes") or "")    # session.yaml summary_notes: shown under the table
     out["intro"] = _intro(ses, cfg.get("summary_intro"))   # session.yaml summary_intro: markdown file(s) -> "Intro" section
+    # per-trial cache (keyed on the mtimes of the trial's result files + folders): a rebuild only
+    # re-reads the trials that changed (2026-12-01; was ~1000 opens for 36 runs every time)
+    cache = _load_cache(ses) if use_cache else {"v": 1, "trials": {}}
+    new_cache = {"v": 1, "trials": {}}
+    common = [os.path.join(ses, "session.yaml"), os.path.join(ses, "2_experimental", "emg_quality.csv")]
+    n_hit = 0
     for it, label, color in _iterations(ses, cfg):
         tdirs = sorted(os.path.dirname(p) for p in
                        glob.glob(os.path.join(ses, "3_iterations", it, "*", "external_biomechanics")))
@@ -156,6 +208,16 @@ def collect_session(ses, log=None):
         out["iterations"].append({"name": it, "label": label, "color": color, "actuators": _act, "actuatorsFull": _act_full})
         for t in tdirs:
             tn = os.path.basename(t)
+            key = f"{it}/{tn}"
+            task = str((trial_cfg.get(tn) or {}).get("type") or re.sub(r"_\d+$", "", tn))
+            hit = cache["trials"].get(key)
+            if hit:
+                sig = _signature(hit["sources"] + _watch_dirs(ses, t) + common)
+                if sig == hit["sig"]:
+                    new_cache["trials"][key] = hit
+                    out["trials"].append({"it": it, "trial": tn, "task": task, "z": hit["z"]})
+                    n_hit += 1
+                    continue
             try:
                 d = collect(t)
             except Exception as e:                               # noqa: BLE001
@@ -164,9 +226,16 @@ def collect_session(ses, log=None):
                 continue
             files = {k: (v if k in KEEP_WHOLE else _thin(v)) for k, v in d["files"].items()}
             payload = json.dumps({"files": files, "mass": d.get("mass"), "emgMap": d.get("emgMap")})
-            task = str((trial_cfg.get(tn) or {}).get("type") or re.sub(r"_\d+$", "", tn))
-            out["trials"].append({"it": it, "trial": tn, "task": task,
-                                  "z": base64.b64encode(zlib.compress(payload.encode(), 6)).decode()})
+            z = base64.b64encode(zlib.compress(payload.encode(), 6)).decode()
+            srcs = list(d.get("sources") or [])
+            if not d.get("skipped"):                     # a file that failed to read is retried next time
+                new_cache["trials"][key] = {"sources": srcs, "sig": _signature(srcs + _watch_dirs(ses, t) + common),
+                                            "z": z}
+            out["trials"].append({"it": it, "trial": tn, "task": task, "z": z})
+    if use_cache:
+        _save_cache(ses, new_cache)
+        if log and n_hit:
+            log(f"  [session summary] {n_hit}/{len(out['trials'])} trials unchanged (cache)")
     return out
 
 

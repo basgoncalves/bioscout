@@ -28,6 +28,8 @@ SETTINGS = {
                            'command that opens a log, e.g. "code -r" or "notepad++"; empty: VS Code, else the system app'),
     "log_dir":            ("", "BIOSCOUT_LOG_DIR",
                            "folder for every run log; empty: <project>/logs"),
+    "log_run_gap":        (0, "BIOSCOUT_LOG_RUN_GAP",
+                           "minutes: a command started within this time of the newest run log's last line appends to it (one log for a chain of commands); 0 = every command its own log; e.g. 600 = one log per working day"),
     "contributions_jobs": (8, "BIOSCOUT_JCF_JOBS",
                            "parallel OpenSim JRA runs for the JRA contributions (at most CPUs - 1)"),
     "contributions_engine": ("opensim", "BIOSCOUT_CONTRIB_ENGINE",
