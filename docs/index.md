@@ -10,7 +10,7 @@ These pages come in three parts:
 
 * **Concepts** — how the pieces relate and how each quantity is computed.
   Start here.
-* **Guides** — task-oriented notes (project setup, plotting, MRS, ...).
+* **Guides** — task-oriented notes (project setup, plotting, ...).
 * **API reference** — every public module, class and function, generated from
   the docstrings in the code (so it is only as current as the docstrings).
 
@@ -23,6 +23,7 @@ concepts/data-layout
 concepts/session-yaml
 concepts/pipeline
 concepts/so-actuators
+concepts/muscle-force-methods-review
 concepts/jcf-contributions
 concepts/emg
 concepts/outputs
