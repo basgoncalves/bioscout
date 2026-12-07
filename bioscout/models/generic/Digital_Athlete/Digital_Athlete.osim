@@ -67,7 +67,7 @@
 					<!--Default appearance attributes for this GeometryPath-->
 					<Appearance>
 						<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-						<visible>false</visible>
+						<visible>true</visible>
 						<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 						<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 					</Appearance>
@@ -202,7 +202,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_pelvis.vtp</mesh_file>
@@ -219,7 +219,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_pelvis.vtp</mesh_file>
@@ -236,7 +236,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sacrum.vtp</mesh_file>
@@ -1005,7 +1005,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sacrum.vtp</mesh_file>
@@ -1045,7 +1045,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_femur.vtp</mesh_file>
@@ -1684,7 +1684,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_femur.vtp</mesh_file>
@@ -2407,7 +2407,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lumbar5.vtp</mesh_file>
@@ -2447,7 +2447,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lumbar4.vtp</mesh_file>
@@ -2487,7 +2487,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lumbar3.vtp</mesh_file>
@@ -2527,7 +2527,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lumbar2.vtp</mesh_file>
@@ -2567,7 +2567,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lumbar1.vtp</mesh_file>
@@ -2610,7 +2610,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv1sm.vtp</mesh_file>
@@ -2645,7 +2645,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv2sm.vtp</mesh_file>
@@ -2680,7 +2680,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv3sm.vtp</mesh_file>
@@ -2715,7 +2715,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv4sm.vtp</mesh_file>
@@ -2750,7 +2750,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv5sm.vtp</mesh_file>
@@ -2785,7 +2785,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv6sm.vtp</mesh_file>
@@ -2820,7 +2820,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>cerv7.vtp</mesh_file>
@@ -2855,7 +2855,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic12_s.vtp</mesh_file>
@@ -2890,7 +2890,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic11_s.vtp</mesh_file>
@@ -2925,7 +2925,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic10_s.vtp</mesh_file>
@@ -2960,7 +2960,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic9_s.vtp</mesh_file>
@@ -2995,7 +2995,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic8_s.vtp</mesh_file>
@@ -3030,7 +3030,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic7_s.vtp</mesh_file>
@@ -3065,7 +3065,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic6_s.vtp</mesh_file>
@@ -3100,7 +3100,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic5_s.vtp</mesh_file>
@@ -3135,7 +3135,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic4_s.vtp</mesh_file>
@@ -3170,7 +3170,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic3_s.vtp</mesh_file>
@@ -3205,7 +3205,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic2_s.vtp</mesh_file>
@@ -3240,7 +3240,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>thoracic1_s.vtp</mesh_file>
@@ -3275,7 +3275,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>hat_ribs.vtp</mesh_file>
@@ -3310,7 +3310,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>hat_jaw.vtp</mesh_file>
@@ -3345,7 +3345,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>hat_skull.vtp</mesh_file>
@@ -3510,7 +3510,7 @@
 								<!--Default appearance for this Geometry-->
 								<Appearance>
 									<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-									<visible>true</visible>
+									<visible>false</visible>
 									<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 									<opacity>0.5</opacity>
 									<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
@@ -3635,10 +3635,10 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
-							<mesh_file>clavicle.vtp</mesh_file>
+							<mesh_file>clavicle_rv.vtp</mesh_file>
 						</Mesh>
 					</attached_geometry>
 					<!--The mass of the body (kg)-->
@@ -3700,10 +3700,10 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
-							<mesh_file>scapula.vtp</mesh_file>
+							<mesh_file>scapula_rv.vtp</mesh_file>
 						</Mesh>
 					</attached_geometry>
 					<!--Set of wrap objects fixed to this body that GeometryPaths can wrap over.This property used to be a member of Body but was moved up with the introduction of Frames.-->
@@ -3768,7 +3768,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>humerus_rv.vtp</mesh_file>
@@ -3945,7 +3945,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ulna_rv.vtp</mesh_file>
@@ -4042,7 +4042,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>radius_rv.vtp</mesh_file>
@@ -4147,7 +4147,7 @@
 								<!--Default appearance for this Geometry-->
 								<Appearance>
 									<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-									<visible>true</visible>
+									<visible>false</visible>
 									<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 									<opacity>0.5</opacity>
 									<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
@@ -4188,11 +4188,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>pisiform_rvs.vtp</mesh_file>
@@ -4203,11 +4203,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lunate_rvs.vtp</mesh_file>
@@ -4218,11 +4218,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>scaphoid_rvs.vtp</mesh_file>
@@ -4233,11 +4233,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>triquetrum_rvs.vtp</mesh_file>
@@ -4248,11 +4248,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>hamate_rvs.vtp</mesh_file>
@@ -4263,11 +4263,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>capitate_rvs.vtp</mesh_file>
@@ -4278,11 +4278,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>trapezoid_rvs.vtp</mesh_file>
@@ -4293,11 +4293,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>trapezium_rvs.vtp</mesh_file>
@@ -4308,11 +4308,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal2_rvs.vtp</mesh_file>
@@ -4323,11 +4323,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_proximal_rvs.vtp</mesh_file>
@@ -4338,11 +4338,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_medial_rvs.vtp</mesh_file>
@@ -4353,11 +4353,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_distal_rvs.vtp</mesh_file>
@@ -4368,11 +4368,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal3_rvs.vtp</mesh_file>
@@ -4383,11 +4383,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_proximal_rvs.vtp</mesh_file>
@@ -4398,11 +4398,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_medial_rvs.vtp</mesh_file>
@@ -4413,11 +4413,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_distal_rvs.vtp</mesh_file>
@@ -4428,11 +4428,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal4_rvs.vtp</mesh_file>
@@ -4443,11 +4443,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_proximal_rvs.vtp</mesh_file>
@@ -4458,11 +4458,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_medial_rvs.vtp</mesh_file>
@@ -4473,11 +4473,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_distal_rvs.vtp</mesh_file>
@@ -4488,11 +4488,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal5_rvs.vtp</mesh_file>
@@ -4503,11 +4503,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_proximal_rvs.vtp</mesh_file>
@@ -4518,11 +4518,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_medial_rvs.vtp</mesh_file>
@@ -4533,11 +4533,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_distal_rvs.vtp</mesh_file>
@@ -4548,11 +4548,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal1_rvs.vtp</mesh_file>
@@ -4563,11 +4563,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>thumb_proximal_rvs.vtp</mesh_file>
@@ -4578,11 +4578,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>thumb_distal_rvs.vtp</mesh_file>
@@ -4646,14 +4646,14 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>1 1 1</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
-							<mesh_file>clavicle_l.vtp</mesh_file>
+							<mesh_file>clavicle_lv.vtp</mesh_file>
 						</Mesh>
 					</attached_geometry>
 					<!--The mass of the body (kg)-->
@@ -4709,14 +4709,14 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>1 1 1</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
-							<mesh_file>scapula_l.vtp</mesh_file>
+							<mesh_file>scapula_lv.vtp</mesh_file>
 						</Mesh>
 					</attached_geometry>
 					<!--Set of wrap objects fixed to this body that GeometryPaths can wrap over.This property used to be a member of Body but was moved up with the introduction of Frames.-->
@@ -4775,11 +4775,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>1 1 1</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>humerus_lv.vtp</mesh_file>
@@ -4949,11 +4949,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>1 1 1</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ulna_lv.vtp</mesh_file>
@@ -5044,11 +5044,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>1 1 1</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>radius_lv.vtp</mesh_file>
@@ -5153,7 +5153,7 @@
 								<!--Default appearance for this Geometry-->
 								<Appearance>
 									<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-									<visible>true</visible>
+									<visible>false</visible>
 									<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 									<opacity>0.5</opacity>
 									<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
@@ -5194,11 +5194,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>pisiform_lvs.vtp</mesh_file>
@@ -5209,11 +5209,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>lunate_lvs.vtp</mesh_file>
@@ -5224,11 +5224,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>scaphoid_lvs.vtp</mesh_file>
@@ -5239,11 +5239,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>triquetrum_lvs.vtp</mesh_file>
@@ -5254,11 +5254,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>hamate_lvs.vtp</mesh_file>
@@ -5269,11 +5269,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>capitate_lvs.vtp</mesh_file>
@@ -5284,11 +5284,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>trapezoid_lvs.vtp</mesh_file>
@@ -5299,11 +5299,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>trapezium_lvs.vtp</mesh_file>
@@ -5314,11 +5314,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal2_lvs.vtp</mesh_file>
@@ -5329,11 +5329,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_proximal_lvs.vtp</mesh_file>
@@ -5344,11 +5344,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_medial_lvs.vtp</mesh_file>
@@ -5359,11 +5359,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>index_distal_lvs.vtp</mesh_file>
@@ -5374,11 +5374,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal3_lvs.vtp</mesh_file>
@@ -5389,11 +5389,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_proximal_lvs.vtp</mesh_file>
@@ -5404,11 +5404,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_medial_lvs.vtp</mesh_file>
@@ -5419,11 +5419,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>middle_distal_lvs.vtp</mesh_file>
@@ -5434,11 +5434,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal4_lvs.vtp</mesh_file>
@@ -5449,11 +5449,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_proximal_lvs.vtp</mesh_file>
@@ -5464,11 +5464,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_medial_lvs.vtp</mesh_file>
@@ -5479,11 +5479,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>ring_distal_lvs.vtp</mesh_file>
@@ -5494,11 +5494,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal5_lvs.vtp</mesh_file>
@@ -5509,11 +5509,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_proximal_lvs.vtp</mesh_file>
@@ -5524,11 +5524,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_medial_lvs.vtp</mesh_file>
@@ -5539,11 +5539,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>little_distal_lvs.vtp</mesh_file>
@@ -5554,11 +5554,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>metacarpal1_lvs.vtp</mesh_file>
@@ -5569,11 +5569,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>thumb_proximal_lvs.vtp</mesh_file>
@@ -5584,11 +5584,11 @@
 							<!--Scale factors in X, Y, Z directions respectively.-->
 							<scale_factors>0.84999999999999998 0.84999999999999998 0.84999999999999998</scale_factors>
 							<!--Default appearance attributes for this Geometry-->
-							<Appearance>
+							<Appearance><visible>true</visible>
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>0.80000000 0.80000000 0.80000000</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>thumb_distal_lvs.vtp</mesh_file>
@@ -5625,11 +5625,11 @@
 									<!--Scale factors in X, Y, Z directions respectively.-->
 									<scale_factors>0.002 0.002 0.002</scale_factors>
 									<!--Default appearance attributes for this Geometry-->
-									<Appearance>
+									<Appearance><visible>true</visible>
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>soccer_ball_seg_Holes.obj</mesh_file>
@@ -5658,11 +5658,11 @@
 									<!--Scale factors in X, Y, Z directions respectively.-->
 									<scale_factors>0.0019499999999999999 0.0019499999999999999 0.0019499999999999999</scale_factors>
 									<!--Default appearance attributes for this Geometry-->
-									<Appearance>
+									<Appearance><visible>true</visible>
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>0.80000000 0.80000000 0.80000000</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>soccer_ball.obj</mesh_file>
@@ -5722,7 +5722,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>1 0.80000001192092896 0</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>fem_cond.vtp</mesh_file>
@@ -5801,7 +5801,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sphere.vtp</mesh_file>
@@ -5841,7 +5841,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sphere.vtp</mesh_file>
@@ -5884,7 +5884,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>1 0.80000001192092896 0</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>tib_plat.vtp</mesh_file>
@@ -5941,7 +5941,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_patella.vtp</mesh_file>
@@ -5984,7 +5984,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>1 0.80000001192092896 0</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>fem_cond.vtp</mesh_file>
@@ -6063,7 +6063,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sphere.vtp</mesh_file>
@@ -6103,7 +6103,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>sphere.vtp</mesh_file>
@@ -6146,7 +6146,7 @@
 										<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 										<opacity>1</opacity>
 										<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-										<color>1 0.80000001192092896 0</color>
+										<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 									</Appearance>
 									<!--Name of geometry file.-->
 									<mesh_file>tib_plat.vtp</mesh_file>
@@ -6203,7 +6203,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_patella.vtp</mesh_file>
@@ -6243,7 +6243,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>tibia_r.vtp</mesh_file>
@@ -6260,7 +6260,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_fibula.vtp</mesh_file>
@@ -6497,7 +6497,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>tibia_l.vtp</mesh_file>
@@ -6514,7 +6514,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_fibula.vtp</mesh_file>
@@ -6675,7 +6675,7 @@
 								<!--Default appearance for this Geometry-->
 								<Appearance>
 									<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-									<visible>true</visible>
+									<visible>false</visible>
 									<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 									<opacity>0.5</opacity>
 									<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
@@ -6703,7 +6703,7 @@
 								<!--Default appearance for this Geometry-->
 								<Appearance>
 									<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-									<visible>true</visible>
+									<visible>false</visible>
 									<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 									<opacity>0.5</opacity>
 									<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
@@ -6751,7 +6751,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_talus.vtp</mesh_file>
@@ -6791,7 +6791,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_talus.vtp</mesh_file>
@@ -6831,7 +6831,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_foot.vtp</mesh_file>
@@ -6871,7 +6871,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_foot.vtp</mesh_file>
@@ -6911,7 +6911,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>r_bofoot.vtp</mesh_file>
@@ -6951,7 +6951,7 @@
 								<!--The opacity used to display the geometry between 0:transparent, 1:opaque.-->
 								<opacity>1</opacity>
 								<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
-								<color>1 0.80000001192092896 0</color>
+								<color>0.80000000000000004 0.80000000000000004 0.80000000000000004</color>
 							</Appearance>
 							<!--Name of geometry file.-->
 							<mesh_file>l_bofoot.vtp</mesh_file>
@@ -35520,7 +35520,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -35625,7 +35625,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -35730,7 +35730,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -35835,7 +35835,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -35940,7 +35940,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36045,7 +36045,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36141,7 +36141,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36238,7 +36238,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36358,7 +36358,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36490,7 +36490,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36622,7 +36622,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36748,7 +36748,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36861,7 +36861,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -36974,7 +36974,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37091,7 +37091,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37208,7 +37208,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37325,7 +37325,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37421,7 +37421,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37517,7 +37517,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37613,7 +37613,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37709,7 +37709,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37805,7 +37805,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -37901,7 +37901,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38012,7 +38012,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38129,7 +38129,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38243,7 +38243,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38369,7 +38369,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38471,7 +38471,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38588,7 +38588,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38711,7 +38711,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38825,7 +38825,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -38930,7 +38930,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39041,7 +39041,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39137,7 +39137,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39245,7 +39245,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39353,7 +39353,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39461,7 +39461,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39584,7 +39584,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39707,7 +39707,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39830,7 +39830,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -39935,7 +39935,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40040,7 +40040,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40145,7 +40145,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40250,7 +40250,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40355,7 +40355,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40460,7 +40460,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40773,7 +40773,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -40905,7 +40905,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41037,7 +41037,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41163,7 +41163,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41276,7 +41276,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41389,7 +41389,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41506,7 +41506,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41623,7 +41623,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41740,7 +41740,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41836,7 +41836,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -41932,7 +41932,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42028,7 +42028,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42124,7 +42124,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42220,7 +42220,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42316,7 +42316,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42427,7 +42427,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42544,7 +42544,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42658,7 +42658,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42784,7 +42784,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -42886,7 +42886,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43003,7 +43003,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43126,7 +43126,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43240,7 +43240,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43345,7 +43345,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43456,7 +43456,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43552,7 +43552,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43660,7 +43660,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43768,7 +43768,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43876,7 +43876,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -43999,7 +43999,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44122,7 +44122,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44245,7 +44245,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44343,7 +44343,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44435,7 +44435,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44521,7 +44521,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44607,7 +44607,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44691,7 +44691,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44775,7 +44775,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44859,7 +44859,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -44943,7 +44943,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45027,7 +45027,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45106,7 +45106,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45185,7 +45185,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45277,7 +45277,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45363,7 +45363,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45449,7 +45449,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45533,7 +45533,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45617,7 +45617,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45701,7 +45701,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45785,7 +45785,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45869,7 +45869,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
@@ -45946,7 +45946,7 @@
 						<!--Default appearance attributes for this GeometryPath-->
 						<Appearance>
 							<!--Flag indicating whether the associated Geometry is visible or hidden.-->
-							<visible>false</visible>
+							<visible>true</visible>
 							<!--The color, (red, green, blue), [0, 1], used to display the geometry. -->
 							<color>0.80000000000000004 0.10000000000000001 0.10000000000000001</color>
 						</Appearance>
