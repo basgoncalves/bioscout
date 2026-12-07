@@ -45,7 +45,7 @@ const interp = (tx, ty, t) => { const out = new Array(t.length); let k = 0;
 const r3 = (a) => a.map((v) => (Number.isFinite(v) ? +v.toFixed(3) : null));
 
 /** -> the data the page draws (both sides), or null without IK. */
-const MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle"];
+const MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle"];   // knee_adduction: models that have it (2026-12-03)
 const MA_COORDS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle"];
 export const MA_COLORS = { hip_flexion: "#1f77b4", hip_adduction: "#2ca02c", hip_rotation: "#9467bd", knee_angle: "#d62728", knee_adduction: "#e377c2", ankle_angle: "#ff7f0e", subtalar_angle: "#8c564b" };
 const KEY_MUSCLES = ["glmax1", "glmed1", "iliacus", "addlong", "recfem", "vaslat", "vasmed", "bflh", "semiten", "gasmed", "soleus", "tibant"];

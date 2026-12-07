@@ -72,12 +72,17 @@ def _round_row(row):
 
 
 def _iterations(ses, cfg):
-    """[(name, label, color)] in session.yaml order, then any other folder in 3_iterations."""
+    """[(name, label, color, engine)]: the OpenSim iterations first, then the pyosim ones, each group by name
+    (gpk_v4_016, gpk_v4_017, ... natural order; 2026-12-02) -- whatever the order in session.yaml."""
     its = cfg.get("iterations") or {}
     on_disk = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ses, "3_iterations", "*"))
                      if os.path.isdir(p) and not os.path.basename(p).startswith(("_", ".")))
     names = [n for n in its if n in on_disk] + [n for n in on_disk if n not in its]
-    return [(n, str((its.get(n) or {}).get("label") or n), str((its.get(n) or {}).get("color") or ""))
+    eng = lambda n: ("pyosim" if str((its.get(n) or {}).get("engine") or ("pyosim" if n.endswith("_pyosim") else "opensim")).lower() == "pyosim"   # noqa: E731
+                     else "opensim")
+    nat = lambda n: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", n)]                                                          # noqa: E731
+    names.sort(key=lambda n: (eng(n) == "pyosim", nat(n)))
+    return [(n, str((its.get(n) or {}).get("label") or n), str((its.get(n) or {}).get("color") or ""), eng(n))
             for n in names]
 
 
@@ -88,10 +93,30 @@ def _actuators_text(it_cfg, tdirs):
     import xml.etree.ElementTree as ET
     spec = (it_cfg or {}).get("so_actuators")
     full = (", ".join(f"{k}: {v}" for k, v in spec.items()) if isinstance(spec, dict)
-            else os.path.basename(str(spec)) if spec else "the model's own actuators")
+            else os.path.basename(str(spec)) if spec else "default actuators_so.xml (SO not run yet)")
     xml = next((os.path.join(t, "muscle_forces", "so", "actuators_so.xml") for t in tdirs
                 if os.path.isfile(os.path.join(t, "muscle_forces", "so", "actuators_so.xml"))), None)
     if not xml:
+        # no SO file to read (iteration not run in this session yet): the same wording from the session.yaml rule,
+        # so one rule is one "actuator set" on the pages whichever session it is read from (2026-12-02)
+        if isinstance(spec, dict) and spec.get("default") is not None:
+            try:
+                num = lambda v: float(v[0] if isinstance(v, (list, tuple)) else v)                       # noqa: E731
+                d = num(spec["default"])
+                parts = [f"reserves {d:.3g} N·m"]
+                parts += [f"{k} {num(v):.3g}" for k, v in sorted(spec.items())
+                          if k not in ("default", "controls") and not k.startswith(("pelvis_", "lumbar_")) and v is not None
+                          and not str(v).strip().lower().endswith("pct") and abs(num(v) - d) > 1e-6 * max(1, d)]
+                axis = {"pelvis_tx": "FX", "pelvis_ty": "FY", "pelvis_tz": "FZ"}
+                pct = {c: str(spec[c]).strip() for c in axis if str(spec.get(c, "")).strip().lower().endswith("pct")}
+                fixed = [num(spec[c]) for c in axis if c in spec and c not in pct and spec[c] is not None]
+                rule = ", ".join(f"{axis[c]} {pct[c][:-3]} % of the trial's peak" for c in axis if c in pct)
+                if fixed:
+                    parts.append((f"residual F {min(fixed):.0f}–{max(fixed):.0f} N" if round(max(fixed)) != round(min(fixed)) else f"residual F {fixed[0]:.0f} N")
+                                 + (f" ({rule})" if rule else ""))
+                return " · ".join(parts), full
+            except Exception:                                    # noqa: BLE001
+                pass
         return (full if len(full) < 40 else full[:37] + "..."), full
     try:
         res, resid = {}, {}
@@ -113,8 +138,18 @@ def _actuators_text(it_cfg, tdirs):
         else:
             parts.append("no reserves")
         pel = [v for k, v in resid.items() if k in ("FX", "FY", "FZ")]
+        # a residual given as "<n>pct" in session.yaml is n % of each trial's own peak |ID|: its newtons differ from
+        # trial to trial, so say the rule, not one trial's number (2026-12-02: the same spec showed up as several
+        # "actuator sets" -- residual F 914-1000, 980-1000, 1000-1196 N -- depending on which trial was read)
+        pct = {k: str(v).strip() for k, v in (spec.items() if isinstance(spec, dict) else []) if str(v).strip().lower().endswith("pct")}
+        axis = {"pelvis_tx": "FX", "pelvis_ty": "FY", "pelvis_tz": "FZ"}
         if pel:
-            parts.append(f"residual F {min(pel):.0f}–{max(pel):.0f} N" if round(max(pel)) != round(min(pel)) else f"residual F {pel[0]:.0f} N")
+            fixed = [v for k, v in resid.items() if k in ("FX", "FY", "FZ") and k not in {axis[c] for c in pct if c in axis}]
+            rule = ", ".join(f"{axis[c]} {pct[c][:-3]} % of the trial's peak" for c in axis if c in pct)
+            pel = fixed or pel if rule else pel
+            # residuals within 2 % of each other are one value (FY set from the trial: 1003 vs 1005 N is not another set)
+            parts.append((f"residual F {min(pel):.0f}–{max(pel):.0f} N" if max(pel) > 1.02 * min(pel) else f"residual F {round(min(pel), -1):.0f} N")
+                         + (f" ({rule})" if rule else ""))
         return " · ".join(parts), full
     except Exception:                                        # noqa: BLE001
         return full, full
@@ -165,9 +200,9 @@ def _load_cache(ses):
     try:
         with open(os.path.join(ses, CACHE), encoding="utf-8") as fh:
             c = json.load(fh)
-        return c if c.get("v") == 4 else {"v": 4, "trials": {}}
+        return c if c.get("v") == 6 else {"v": 6, "trials": {}}
     except Exception:                                            # noqa: BLE001
-        return {"v": 4, "trials": {}}
+        return {"v": 6, "trials": {}}
 
 
 def _save_cache(ses, cache):
@@ -197,14 +232,19 @@ def collect_session(ses, log=None, use_cache=True, only=None):
     out["emgQuality"] = _emg_quality(ses)
     out["notes"] = str(cfg.get("summary_notes") or "")    # session.yaml summary_notes: shown under the table
     out["intro"] = _intro(ses, cfg.get("summary_intro"))   # session.yaml summary_intro: markdown file(s) -> "Intro" section
+    try:                                                   # literature curves for the header's "literature" overlay (plot/literature.py)
+        from bioscout.plot.literature import payload as _lit
+        out["literature"] = _lit()
+    except Exception:                                      # noqa: BLE001
+        out["literature"] = None
     # per-trial cache (keyed on the mtimes of the trial's result files + folders): a rebuild only
     # re-reads the trials that changed (2026-12-01; was ~1000 opens for 36 runs every time)
-    cache = _load_cache(ses) if use_cache else {"v": 4, "trials": {}}
-    new_cache = {"v": 4, "trials": {}}
+    cache = _load_cache(ses) if use_cache else {"v": 6, "trials": {}}
+    new_cache = {"v": 6, "trials": {}}
     common = [os.path.join(ses, "session.yaml"), os.path.join(ses, "2_experimental", "emg_quality.csv")]
     n_hit = 0
     meshes = {}          # iteration -> zlib+base64 of its model's bone meshes (once per model, for the 3D view)
-    for it, label, color in _iterations(ses, cfg):
+    for it, label, color, engine in _iterations(ses, cfg):
         if only and it != only[0]:
             continue
         tdirs = sorted(os.path.dirname(p) for p in
@@ -212,7 +252,7 @@ def collect_session(ses, log=None, use_cache=True, only=None):
         if not tdirs:
             continue
         _act, _act_full = _actuators_text((cfg.get("iterations") or {}).get(it), tdirs)
-        out["iterations"].append({"name": it, "label": label, "color": color, "actuators": _act, "actuatorsFull": _act_full})
+        out["iterations"].append({"name": it, "label": label, "color": color, "engine": engine, "actuators": _act, "actuatorsFull": _act_full})
         for t in tdirs:
             tn = os.path.basename(t)
             if only and tn != only[1]:
@@ -238,7 +278,8 @@ def collect_session(ses, log=None, use_cache=True, only=None):
                 meshes[it] = base64.b64encode(zlib.compress(_mesh.encode(), 6)).decode()
             files = {k: (v if k in KEEP_WHOLE else _thin(v)) for k, v in d["files"].items()}
             try:                                 # the curves the page draws (was: the files, parsed in the browser)
-                red = reduce_trial(files, d.get("mass"), d.get("emgMap"), out["side"])
+                red = reduce_trial(files, d.get("mass"), d.get("emgMap"), out["side"],
+                                   (trial_cfg.get(tn) or {}).get("time_range"))
             except Exception as e:                               # noqa: BLE001
                 if log:
                     log(f"  [session summary] {it}/{tn}: skipped ({type(e).__name__}: {e})")

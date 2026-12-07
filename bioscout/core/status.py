@@ -55,7 +55,7 @@ def _facts(project_dir):
 def _yaml(path):
     import yaml
     try:
-        return yaml.safe_load(Path(path).read_text(encoding="utf-8", errors="ignore")) or {}
+        return __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(Path(path).read_text(encoding="utf-8", errors="ignore")) or {})
     except (OSError, ValueError):
         return {}
 

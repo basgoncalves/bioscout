@@ -124,6 +124,15 @@ def _write_setup(path, generic, markerset, trc, scaled, outdir, mass, t_range, s
             for mp in meas.iter("MarkerPair"):
                 e = mp.find("markers")
                 names = [al.get(x, x) for x in (e.text or "").split()]
+                # a pair with a marker the static trial lacks (e.g. K4R: no RMCO -> no RKJCWK) takes the
+                # other side's pair (RHJCWK RKJCWK -> LHJCWK LKJCWK), with a warning (2026-12-03)
+                if any(x not in have_trc for x in names):
+                    sw = lambda x: ("L" + x[1:]) if x[:1] == "R" else (("R" + x[1:]) if x[:1] == "L" else x)   # noqa: E731
+                    alt = [sw(x) for x in names]
+                    if all(x in have_trc for x in alt):
+                        print(f"[pyosim scale] WARNING {meas.get('name')}: {' '.join(names)} not in the static trial "
+                              f"-> using the other side's pair {' '.join(alt)}")
+                        names = alt
                 e.text = " " + " ".join(names)
                 missing += [f"{meas.get('name')}:{x}" for x in names if x not in have_trc]
         if n == 0:

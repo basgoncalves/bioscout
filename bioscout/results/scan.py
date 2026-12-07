@@ -86,7 +86,7 @@ def read_session(path: str, subject: str = None, session: str = None) -> Session
         try:
             import yaml
             with open(y, "r", encoding="utf-8") as f:
-                d = yaml.safe_load(f) or {}
+                d = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(f) or {})
             info.body_mass = d.get("body_mass")
             for t, td in (d.get("trials") or {}).items():
                 if isinstance(td, dict):

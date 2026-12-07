@@ -5,14 +5,14 @@
     bioscout help [VERB]     this, or one verb's detail
     bioscout init            start a project (folders, models, project.yaml)
     bioscout web             open BioScout Web in the browser (--local: a local checkout)
-    bioscout settings        this computer's settings (~/.bioscout/settings.yaml); also -settings
+    bioscout settings        bioscout's settings (bioscout/settings.yaml); also -settings
     bioscout model           check / edit / compare / tune-ma / scale / tps / mri2msk
     bioscout simulate        run an OpenSim/CEINMS/Moco stage on a session
     bioscout session         new / export / classify / check-grf / ingest /
                              reset -- reads
                              the results `simulate` writes, so it comes after it
     bioscout plot            figures, summaries, Collings ranking
-    bioscout utils           env / install / md2pdf / qr_code / pylance
+    bioscout utils           env / install / md2pdf / convert / qr_code / pylance
 
 Why this module exists
 ----------------------
@@ -132,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default folder: BIOSCOUT_WEB_DIR, else C:/Git/bioscout_web)")
     w.add_argument("--port", type=int, default=8765, help="with --local (default 8765)")
     st = sub.add_parser("settings", help="this computer's bioscout settings "
-                                          "(~/.bioscout/settings.yaml): logs, terminal output, MA method ... "
+                                          "(bioscout/settings.yaml): logs, terminal output, MA method ... "
                                           "`settings show`, `settings set NAME VALUE`, `settings get NAME`, `settings reset [NAME]`")
     st.add_argument("--show", action="store_true", help="print the values in effect")
     st.add_argument("--reset", action="store_true", help="rewrite the file with the defaults")
@@ -524,6 +524,14 @@ def build_parser() -> argparse.ArgumentParser:
     um.add_argument("--bib", metavar="FILE.bib")
     um.add_argument("--keep-docx", action="store_true")
 
+    uc = us.add_parser("convert", help="document conversions (docx_to_pdf)")
+    ucs = uc.add_subparsers(dest="func", metavar="FUNC")
+    ucd = ucs.add_parser("docx_to_pdf",
+                         help="Word -> PDF keeping form fields fillable (needs LibreOffice)")
+    ucd.add_argument("files", nargs="+", metavar="FILE.docx")
+    ucd.add_argument("-o", "--outdir", metavar="DIR")
+    ucd.add_argument("--no-forms", action="store_true", help="flat PDF, no fillable fields")
+
     uq = us.add_parser("qr_code", aliases=["qr"],
                        help="make a QR code for a link (prompts for link and save path)")
     uq.add_argument("link", nargs="?", metavar="URL")
@@ -814,6 +822,13 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
         from bioscout.project_config import init_project_yaml
         return init_project_yaml(ns.path, force=ns.force)
 
+    if v == "utils" and a == "convert":
+        if getattr(ns, "func", None) != "docx_to_pdf":
+            print("usage: bioscout utils convert docx_to_pdf FILE.docx [-o DIR] [--no-forms]")
+            return 2
+        from bioscout.utils.convert import run_docx_to_pdf
+        return run_docx_to_pdf(ns.files, ns.outdir, form_fields=not ns.no_forms)
+
     if v == "utils" and a in ("qr_code", "qr"):
         from bioscout.devtools.qrgen import make_qr
         return make_qr(ns.link, ns.out, scale=ns.scale)
@@ -908,6 +923,47 @@ def _simulate_stage(a, ns) -> int:
             print(f"[simulate {a}] no iteration(s) {_bad} in {ns.path} -- have "
                   f"{', '.join(sorted(_known))}", file=sys.stderr)
             return 1
+    if a == "contrib":
+        # JCF contributions alone (2026-12-02), e.g. after `bioscout settings set contributions_engine ...` or a
+        # change of the contribution code: every trial that has muscle forces gets its contributions/<solver>.sto
+        # again. Existing ones are kept unless --replace, like every other stage. Iterations / trials that were
+        # never simulated are skipped without a word (no scaled-model preflight: nothing is solved here).
+        import re as _re
+        import time
+        _is = _re.compile(r"^(so|ceinms|cmc|mew(_[A-Za-z0-9]+)?)\.sto$")
+        _it_root = os.path.join(os.path.abspath(ns.path), "3_iterations")
+        done, kept, failed = 0, 0, []
+        for it in (iterations or s.iterations):
+            _dir = os.path.join(_it_root, it)
+            if not os.path.isdir(_dir):
+                continue
+            itr = None
+            for tn in (trials or sorted(os.listdir(_dir))):
+                _td = os.path.join(_dir, tn)
+                _cd = os.path.join(_td, "joint_contact_forces", "contributions")
+                have = sorted(x[:-4] for x in os.listdir(_cd) if _is.match(x)) if os.path.isdir(_cd) else []
+                if not have and os.path.isfile(os.path.join(_td, "muscle_forces", "so", "StaticOptimization_force.sto")):
+                    have = ["so"]                             # SO ran, its contributions never did
+                if not have:
+                    continue
+                if have and not ns.replace and all(os.path.isfile(os.path.join(_cd, f"{k}.sto")) for k in have):
+                    kept += 1
+                    continue
+                try:
+                    itr = itr or s.iteration(it)
+                    t = itr.trial(tn)
+                    for k in have:
+                        _f, _t0 = os.path.join(_cd, f"{k}.sto"), time.time()
+                        out = t.run_jra_contributions(forces_type=k, replace=True)
+                        if k not in (out or {}) or not os.path.isfile(_f) or os.path.getmtime(_f) < _t0 - 2:
+                            raise RuntimeError(f"contributions/{k}.sto was not rewritten (see the [Error] line above)")
+                    done += 1
+                except Exception as e:                       # noqa: BLE001
+                    failed.append(f"{it}/{tn}")
+                    print(f"[simulate contrib] {it} {tn}: FAILED -- {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"[simulate contrib] {s.name}: {done} trial x iteration redone, {kept} kept (--replace redoes them)"
+              + (f", FAILED: {', '.join(failed)}" if failed else ""))
+        return 1 if failed else 0
     # -- preflight: every stage after `scale` needs the iteration's scaled model.
     # Say so ONCE and stop, instead of running each stage into "model not found".
     if a not in ("scale", "emg"):
@@ -985,11 +1041,18 @@ def _simulate_stage(a, ns) -> int:
     else:
         _extra = ({"cmc_duration": ns.duration}
                   if a == "cmc" and getattr(ns, "duration", None) else {})
+        if a == "mew" and getattr(ns, "out_name", None):
+            print("[simulate mew] --out-name is gone: one mew per iteration, the results are always in muscle_forces/mew "
+                  "(another cost function = another iteration, or mew --sensitivity)", file=sys.stderr)
+            return 2
         if a == "mew":
             _mo = {"titin": bool(ns.titin), "jcf_weight": ns.jcf_weight,
                    "out_name": ns.out_name, "tier": getattr(ns, "tier", None),
                    "smoothing": getattr(ns, "smoothing", None)}
             _extra["mew_opts"] = {k: v for k, v in _mo.items() if v not in (None, False)}
+            if getattr(ns, "setup", None):                   # setup_mew.xml first, the flags below win over it
+                from bioscout.simulate.mew.setup_xml import read_setup as _rs
+                _extra["mew_opts"] = {**_rs(ns.setup), **_extra["mew_opts"]}      # weights, effort, passive, max_reserve
             if getattr(ns, "smoothing", None) is not None:      # 0 is a real value (the filter above drops it)
                 _extra["mew_opts"]["smoothing"] = float(ns.smoothing)
             if getattr(ns, "emg_weight", None) is not None:
@@ -998,8 +1061,31 @@ def _simulate_stage(a, ns) -> int:
                 _extra["mew_opts"]["max_reserve"] = float(ns.max_reserve)
             if getattr(ns, "no_passive", False):
                 _extra["mew_opts"]["passive"] = False
+            if getattr(ns, "sensitivity", None):             # the setup's <sensitivity> runs, N at a time
+                _extra["mew_opts"]["sensitivity"] = {"jobs": int(ns.sensitivity), "setup": getattr(ns, "setup", None)}
+            if getattr(ns, "effort", None):
+                _extra["mew_opts"]["effort"] = ns.effort
         results = s.run(iterations=iterations, trials=trials,
                         replace=bool(ns.replace), **{stage_kwarg: True}, **_extra)
+        if a == "so" and getattr(ns, "sensitivity", None):
+            # the iteration's session.yaml `so: {sensitivity: <xml>}` (or --setup): OpenSim SO + JointReaction per
+            # combination into muscle_forces/so/sensitivity/ (simulate/so_sensitivity.py)
+            from bioscout.simulate.so_sensitivity import run_so_sensitivity as _sosens
+            _scfg = getattr(s, "_cfg", None) or {}
+            _cfg_its = _scfg.get("iterations") or {}
+            for _itn in (iterations or s.iterations):
+                _itr = s.iteration(_itn)
+                _proj = os.path.abspath(os.path.join(_itr.path, os.pardir, os.pardir, os.pardir, os.pardir, os.pardir))
+                _f = getattr(ns, "setup", None) or ((_cfg_its.get(_itn) or {}).get("so") or {}).get("sensitivity")
+                if not _f:
+                    print(f"[simulate so] {_itn}: --sensitivity needs `so: {{sensitivity: <file>}}` in session.yaml or --setup", file=sys.stderr)
+                    return 2
+                if not os.path.isabs(str(_f)):
+                    _f = os.path.join(_proj, str(_scfg.get("setup_dir") or "setupFiles"), str(_f))
+                for _tn in (trials or [t for t, m in (_scfg.get("trials") or {}).items()
+                                       if str((m or {}).get("type", "")).lower() != "static"]):
+                    _sosens(_itr.trial(_tn), _f, jobs=int(ns.sensitivity), replace=bool(ns.replace),
+                            body_mass=_itr.trial_config(_tn).get("body_mass"))
     # one line per iteration: what ran, what was skipped, ok or not --
     # the raw dict repeated every stage's empty lists and the report twice
     for _it, _r in (results or {}).items():
@@ -1065,6 +1151,7 @@ SIM_STAGES = {
     "exbiomec": "inverse kinematics -> inverse dynamics",
     "ma": "muscle analysis",
     "so": "static optimisation -> muscle moments -> joint reaction",
+    "contrib": "muscle contributions to the joint contact force only, for the solvers a trial already has (SO, CEINMS, mew, CMC); nothing upstream is rerun",
     "ceinms": "calibrate + execute CEINMS -> joint reaction",
     "mew": "mew (Python muscle solver) -> joint reaction",
     "moco": "OpenSim Moco muscle redundancy on every picked trial",
@@ -1080,7 +1167,7 @@ SIM_DEFAULT = ("scale", "exbiomec", "ma", "so")
 #: option (argparse dest) -> the stage it belongs to; given without that stage = an error
 _SIM_ONLY = {"calibrate": "ceinms", "duration": "cmc", "instants": "febio", "bones": "febio",
              "side": "moco", "mesh": "moco", "titin": "mew", "jcf_weight": "mew", "tier": "mew",
-             "smoothing": "mew", "no_passive": "mew", "max_reserve": "mew", "emg_weight": "mew",
+             "smoothing": "mew", "no_passive": "mew", "max_reserve": "mew", "emg_weight": "mew", "effort": "mew", "setup": "mew", "sensitivity": "mew",
              "out_name": "mew"}
 
 
@@ -1139,6 +1226,13 @@ def _simulate_parser() -> argparse.ArgumentParser:
                    help="cap the reserve per coordinate at +-NM N m")
     g.add_argument("--emg-weight", type=float, default=None, metavar="G",
                    help="EMG-tracking weight (tier 2 default 30, 0 = ignore EMG)")
+    g.add_argument("--sensitivity", nargs="?", const=1, type=int, default=None, metavar="JOBS",
+                   help="also run the <sensitivity> section of the mew setup (every listed value / combination) into "
+                        "muscle_forces/mew/sensitivity/, JOBS runs at a time (default 1)")
+    g.add_argument("--setup", default=None, metavar="XML",
+                   help="cost function from a setup_mew.xml (over the iteration's session.yaml mew.setup); flags here win")
+    g.add_argument("--effort", default=None, choices=["activation", "force", "moment"],
+                   help="what the effort term minimises: activation^2 (default) or (muscle force / BW)^2")
     g.add_argument("--out-name", default=None, metavar="NAME",
                    help="write to <trial>/muscle_forces/mew_NAME/")
     return p
@@ -1221,6 +1315,8 @@ def _simulate_main(argv) -> int:
     elif ns.rescale:
         p.error("--rescale is for a run without stages; with stages use: scale --replace")
     for dest, st in _SIM_ONLY.items():
+        if dest in ("sensitivity", "setup") and "so" in stages:      # so --sensitivity [--setup <xml>] (so_sensitivity.py)
+            continue
         if getattr(ns, dest, None) not in (None, False) and st not in stages:
             print(f"[simulate] --{dest.replace('_', '-')} belongs to the {st!r} stage, which is not in "
                   f"this run ({' '.join(stages)})", file=sys.stderr)
@@ -1345,6 +1441,7 @@ def _simulate_moco_trials(session, o):
 #: build_parser() only lists them for `bioscout VERB -h`.
 FORWARDS = {
     ("update",): "bioscout.session.update:main",
+    ("sensitivity",): "bioscout.sensitivity.cli:main",          # project sensitivity (2026-12-03)
     ("simulate", "run-tool"): "bioscout.simulate.run_tool:main",
     ("simulate", "run_tool"): "bioscout.simulate.run_tool:main",
     ("simulate", "moco"): "bioscout.simulate.moco.cli:main",
@@ -1355,6 +1452,7 @@ FORWARDS = {
     ("model", "mri2msk"): "bioscout.model.mri2msk.cli:main",
     ("model", "measure"): "bioscout.model.measure:main",
     ("session", "events"): "bioscout.session.events:main",
+    ("session", "nest"): "bioscout.session.steps:main",          # iterations grouped by step (2026-12-03)
     ("plot", "jcf"): "bioscout.plot.jcf_direction:main",
     ("plot", "jcf_coverage"): "bioscout.plot.jcf_coverage:main",
     ("plot", "jcf-coverage"): "bioscout.plot.jcf_coverage:main",
@@ -1397,7 +1495,7 @@ def _model_check(tail) -> int:
 def _model_validate(tail) -> int:
     """`model validate -i X.osim [any option of `python -m bioscout.model.inspect all`]`."""
     from bioscout.model.inspect.__main__ import main as _mi
-    return _mi(["all"] + ["--model" if a in ("-i", "--input") else a for a in tail])
+    return _mi(["all"] + ["--model" if a in ("-i", "--input") else "--out" if a == "-o" else a for a in tail])
 
 
 def route(argv: Sequence[str]) -> Tuple[str, object]:
@@ -1500,7 +1598,7 @@ def _is_quiet_verb(argv) -> bool:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Standalone entry: ``python -m bioscout.cli <verb> ...``."""
     argv_in = list(sys.argv[1:] if argv is None else argv)
-    # `bioscout -settings`: this computer's bioscout settings (~/.bioscout/settings.yaml)
+    # `bioscout -settings`: bioscout's settings (bioscout/settings.yaml)
     from bioscout import user_settings as _us
     if argv_in and argv_in[0] in ("-settings", "--settings", "settings"):
         return _us.command(argv_in[1:])

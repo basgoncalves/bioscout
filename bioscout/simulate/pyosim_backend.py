@@ -181,12 +181,19 @@ def run_jra(osim_modelPath=None, ik_output=None, grf_xml=None, setup_xml=None, a
     return out
 
 
-def run_jra_subsets(osim_modelPath, ik_output, grf_xml, muscle_force_path, subsets):
+def run_jra_subsets(osim_modelPath, ik_output, grf_xml, muscle_force_path, subsets, dynamics=None):
     """{tag: set of muscles} -> {tag: DataFrame} of the joint reaction loads with only those
     muscles pulling (the others' forces zero), all from one pass: the loads are linear in the
-    muscle forces. Used by the JCF contribution analysis instead of one JRA run per group."""
+    muscle forces. Used by the JCF contribution analysis instead of one JRA run per group.
+
+    dynamics: "forward" (default, 2026-12-02) = a run with muscles off accelerates as its remaining
+    forces dictate, which is what OpenSim's JointReaction does on a forces file with muscles zeroed --
+    the same contributions as OpenSim's per-group runs (H2R catelli_v4 Gehen_01: every group within
+    0.03 BW RMS, most within 0.005). "measured" = the measured motion in every run (before 2026-12-02;
+    a muscle then only counts where its own force crosses the joint). BIOSCOUT_CONTRIB_DYNAMICS overrides."""
     import pandas as pd
-    out = _jra.run_subsets(osim_modelPath, ik_output, muscle_force_path, grf_xml, subsets, log=_log)
+    dynamics = (dynamics or os.environ.get("BIOSCOUT_CONTRIB_DYNAMICS", "forward")).strip().lower()
+    out = _jra.run_subsets(osim_modelPath, ik_output, muscle_force_path, grf_xml, subsets, log=_log, dynamics=dynamics)
     return {tag: pd.DataFrame(data, columns=cols) for tag, (cols, data) in out.items()}
 
 

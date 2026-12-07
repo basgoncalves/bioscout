@@ -324,9 +324,12 @@ class ElasticTendonMTU(RigidTendonMTU):
     work; benchmark against the rigid path before trusting the extra cost.
     """
 
-    def __init__(self, params: MuscleParameters, tol=1e-6, max_iter=30):
+    def __init__(self, params: MuscleParameters, tol=1e-6, max_iter=30, stiffness=1.0):
         super().__init__(params)
         self.tol, self.max_iter = tol, max_iter
+        #: tendon stiffness relative to Thelen 2003: 2 = the same force at half the strain, 0.5 = at twice the
+        #: strain (setup_mew.xml <tendon_stiffness>, 2026-12-03)
+        self.stiffness = float(stiffness)
 
     def equilibrium_fibre_length(self, a, l_mt, v_mt=None):
         p = self.p
@@ -344,7 +347,7 @@ class ElasticTendonMTU(RigidTendonMTU):
             l_norm = mid / p.l_opt
             f_m = (a * f_active_length(l_norm) + f_passive_length(l_norm)) * cos_pen
             l_t = l_mt - mid * cos_pen
-            f_t = f_tendon(np.clip(l_t / p.l_ts - 1.0, 0.0, None))
+            f_t = f_tendon(self.stiffness * np.clip(l_t / p.l_ts - 1.0, 0.0, None))
             too_short = f_m < f_t
             lo = np.where(too_short, mid, lo)
             hi = np.where(too_short, hi, mid)
@@ -387,7 +390,7 @@ class ElasticTendonMTU(RigidTendonMTU):
         p = self.p
         l_m = self.equilibrium_fibre_length(a, l_mt, v_mt)
         l_t = np.asarray(l_mt, float) - l_m * self.cos_pennation(l_m)
-        return p.f_max * p.strength * f_tendon(np.clip(l_t / p.l_ts - 1.0, 0.0, None))
+        return p.f_max * p.strength * f_tendon(self.stiffness * np.clip(l_t / p.l_ts - 1.0, 0.0, None))
 
 
 #  Above this tendon-slack / optimal-fibre ratio, tendon compliance dominates
@@ -397,7 +400,7 @@ class ElasticTendonMTU(RigidTendonMTU):
 COMPLIANT_TENDON_RATIO = 3.0
 
 
-def build_mtu(params: MuscleParameters, tendon="auto"):
+def build_mtu(params: MuscleParameters, tendon="auto", stiffness=1.0):
     """``"rigid"`` | ``"elastic"`` | ``"auto"``.
 
     ``auto`` currently resolves to RIGID, and that is an evidence-based choice
@@ -409,9 +412,9 @@ def build_mtu(params: MuscleParameters, tendon="auto"):
     so paying for tendon compliance buys nothing until l_ts is calibrated.
     Revisit this once tier 3 works: ``tendon="elastic"`` is fully implemented.
     """
-    mode = str(tendon).lower()
+    mode = {"compliant": "elastic", "stiff": "rigid"}.get(str(tendon).lower(), str(tendon).lower())
     if mode.startswith("auto"):
         mode = "rigid"
     if mode.startswith("elast"):
-        return ElasticTendonMTU(params)
+        return ElasticTendonMTU(params, stiffness=stiffness)
     return RigidTendonMTU(params)

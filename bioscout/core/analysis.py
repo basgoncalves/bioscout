@@ -1621,7 +1621,7 @@ def _engine_from_session(trial_path):
         if not os.path.isfile(y):
             return None
         import yaml as _y
-        its = (_y.safe_load(open(y)) or {}).get("iterations") or {}
+        its = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(_y.safe_load(open(y)) or {}).get("iterations") or {}
         return (its.get(os.path.basename(it_dir)) or {}).get("engine")
     except Exception:                                        # noqa: BLE001
         return None
@@ -3934,7 +3934,10 @@ class Analyse:
             self._log(f'[Error] during Static Optimization: {e}')
             raise
         
-        # Plot SO results
+        # Plot SO results (settings.yaml step_plots / BIOSCOUT_STEP_PLOTS=0 skips them, e.g. timing runs)
+        if os.environ.get("BIOSCOUT_STEP_PLOTS", "1").strip().lower() in ("0", "false", "no", "off"):
+            self._log('[SO] plots skipped (step_plots: false)', terminal=True)
+            return
         try:
             self.plot_so()
             self._log(f'[SO] plots -> {os.path.basename(so_results_dir)}/', terminal=True)

@@ -1132,7 +1132,7 @@ def _command_tag():
 
 
 # ---------------------------------------------------------------------------
-# Notebook / script runs honour ~/.bioscout/settings.yaml `log_terminal`
+# Notebook / script runs honour bioscout/settings.yaml `log_terminal`
 # ---------------------------------------------------------------------------
 class _ImportantOnly:
     """Console side of a quiet run: only lines that look like a warning or an
@@ -1191,7 +1191,7 @@ def quiet_run(label):
                 return fn(*a, **k)
             out, err = sys.stdout, sys.stderr
             print(f"[bioscout] {label}: details -> {_LOG_PATH}  "
-                  f"(log_terminal: true in ~/.bioscout/settings.yaml prints them here)",
+                  f"(log_terminal: true in bioscout/settings.yaml prints them here)",
                   file=out)
             con_out, con_err = _ImportantOnly(out), _ImportantOnly(err)
             _SAVED_STREAMS = (out, err)

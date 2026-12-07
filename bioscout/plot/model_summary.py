@@ -74,7 +74,7 @@ def _yaml(session):
     import yaml
     p = os.path.join(session, "session.yaml")
     with open(p, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        return __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(f) or {})
 
 
 def _side(cfg):

@@ -81,13 +81,16 @@ def _reserve_set(labels, path):
     return path
 
 
-def jra(trial: str, model: str, grf_file: str, moco_dir: Optional[str] = None, log=print) -> Optional[str]:
-    """OpenSim JointReaction with the Moco forces -> joint_contact_forces/jra_moco.sto."""
+def jra(trial: str, model: str, grf_file: str, moco_dir: Optional[str] = None, log=print,
+        out_dir: Optional[str] = None) -> Optional[str]:
+    """OpenSim JointReaction with the Moco forces -> joint_contact_forces/jra_moco.sto
+    (``out_dir``: a sensitivity run's own folder -> <out_dir>/JRA_ReactionLoads.sto, 2026-12-04)."""
     from bioscout.simulate import opensim as _os
     trial = Path(trial).resolve()
     md = Path(moco_dir or trial / "muscle_forces" / "moco")
-    jd = trial / "joint_contact_forces"
-    jd.mkdir(exist_ok=True)
+    jd0 = trial / "joint_contact_forces"
+    jd = Path(out_dir) if out_dir else jd0
+    jd.mkdir(parents=True, exist_ok=True)
     labs, t, F = read_sto(str(md / MOCO_FORCE))
     # muscles missing from the forces file (the other leg, removed for the solve) would otherwise get
     # the model's default force in the JRA (hip ~270 BW) -> write them as zero
@@ -110,11 +113,11 @@ def jra(trial: str, model: str, grf_file: str, moco_dir: Optional[str] = None, l
         deg = "inDegrees=yes" in fh.read(600).replace(" ", "")
     ik = write_sto(str(md / "moco_coordinates.mot"), ct[keep], clabs, C[keep], "coordinates", in_degrees=deg)
     setup = jd / "setup_JRA_moco.xml"
-    tmpl = next(iter(sorted(jd.glob("setup_JRA_SO*.xml"))), None) or next(iter(sorted(jd.glob("setup_JRA*.xml"))), None)
+    tmpl = next(iter(sorted(jd0.glob("setup_JRA_SO*.xml"))), None) or next(iter(sorted(jd0.glob("setup_JRA*.xml"))), None)
     if tmpl and tmpl != setup:
         shutil.copy2(tmpl, setup)            # run_jra edits an existing setup
     from bioscout.simulate import jra_files as _jrf
-    out = jd / _jrf.output("moco")
+    out = jd / ("JRA_ReactionLoads.sto" if out_dir else _jrf.output("moco"))
     _os.run_jra(osim_modelPath=model, ik_output=ik, grf_xml=grf_file,
                 setup_xml=str(jd / "setup_JRA_moco.xml"), actuators=[os.path.abspath(act)],
                 muscle_force_path=ff, saveFileName=str(out))

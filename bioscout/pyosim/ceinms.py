@@ -173,6 +173,7 @@ class Problem:
         # difference of the length rings where a wrap object engages and gave single-frame spikes.
         qd = np.gradient(Q[:, [model.coord_order.index(c) for c in coords]], t, axis=0)
         vm = -np.einsum("ncm,nc->nm", R, qd) * cosa
+        self.nl = lm / lopt                                                             # normalised fibre length
         self.G = F0 * f_active(lm / lopt) * f_velocity(vm / (vmax * lopt)) * cosa      # force per unit activation
         # passive fibre force: off by default. With a rigid tendon the whole musculotendon stretch
         # lands in the fibre, so e.g. soleus sits on its passive curve all trial (~1-1.5 kN each,

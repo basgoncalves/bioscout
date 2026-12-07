@@ -110,7 +110,7 @@ def read_session_yaml(trial_dir) -> Dict:
     try:
         import yaml                                        # noqa: WPS433
         with open(path, "r", encoding="utf-8") as fh:
-            cfg = yaml.safe_load(fh) or {}
+            cfg = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(fh) or {})
     except Exception:
         return {}
 

@@ -51,6 +51,18 @@ def _jra_engine():
         from bioscout.simulate import opensim as _m
     return _m
 
+def _subsets_engine():
+    """The engine decompose() takes its one-pass path from (pyosim: run_jra_subsets), or None when the
+    decomposition is one JointReaction run per group (OpenSim). The reserve / ligament splits must use the
+    SAME engine as the decomposition they split (2026-12-02: an OpenSim baseline was subtracted from a
+    pyosim one and the difference showed up as ~0.9 BW of "Reserve actuators")."""
+    if os.environ.get("BIOSCOUT_CONTRIB_ENGINE", "opensim").strip().lower() == "pyosim":
+        from bioscout.simulate import pyosim_backend as eng
+    else:
+        eng = _jra_engine()
+    return eng if hasattr(eng, "run_jra_subsets") else None
+
+
 def read_sto(path):
     """(header lines, DataFrame). The header is kept verbatim so a rewritten
     forces file stays byte-compatible with what OpenSim already accepted."""
@@ -428,33 +440,38 @@ def split_reserves(model_path, ik_file, grf_xml, forces_file, out_dir, jra_colum
     if not reserves:
         log("[contrib] reserve split: no reserve columns in the forces file")
         return df
-    _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
-    if not _fs:
-        log("[contrib] reserve split: no actuators_so.xml next to the forces -- the "
-            "reserves are not in the model, so JRA would ignore them; skipped")
-        return df
-    muscles = [m for m in model_muscles(model_path) if m in forces.columns]
-    wdir = os.path.join(out_dir, "_par", "no_reserve")
-    os.makedirs(wdir, exist_ok=True)
-    tmp = os.path.join(wdir, "forces.sto")
-    setup_xml = os.path.join(wdir, "setup_JRA_contrib.xml")
-    sto = os.path.join(wdir, "JRA_no_reserve.sto")
-    f = forces.copy()
-    f[muscles + reserves] = 0.0
-    write_sto(tmp, header, f)
-    if setup_template and os.path.exists(setup_template):
-        shutil.copyfile(os.path.abspath(setup_template), setup_xml)
-    _os = _jra_engine()
-    cwd = os.getcwd()
-    try:
-        os.chdir(wdir)
-        _os.run_jra(osim_modelPath=model_path, ik_output=ik_file, grf_xml=grf_xml,
-                    setup_xml=setup_xml, actuators=_fs,
-                    muscle_force_path=tmp, saveFileName=sto)
-    finally:
-        os.chdir(cwd)
-    _, d0 = read_sto(sto)
-    shutil.rmtree(wdir, ignore_errors=True)
+    _one = _subsets_engine()
+    if _one is not None:
+        # the decomposition came from one pyosim pass: the no-reserve baseline from the same pass
+        d0 = _one.run_jra_subsets(model_path, ik_file, grf_xml, forces_file, {"__no_reserves__": set()})["__no_reserves__"]
+    else:
+        _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
+        if not _fs:
+            log("[contrib] reserve split: no actuators_so.xml next to the forces -- the "
+                "reserves are not in the model, so JRA would ignore them; skipped")
+            return df
+        muscles = [m for m in model_muscles(model_path) if m in forces.columns]
+        wdir = os.path.join(out_dir, "_par", "no_reserve")
+        os.makedirs(wdir, exist_ok=True)
+        tmp = os.path.join(wdir, "forces.sto")
+        setup_xml = os.path.join(wdir, "setup_JRA_contrib.xml")
+        sto = os.path.join(wdir, "JRA_no_reserve.sto")
+        f = forces.copy()
+        f[muscles + reserves] = 0.0
+        write_sto(tmp, header, f)
+        if setup_template and os.path.exists(setup_template):
+            shutil.copyfile(os.path.abspath(setup_template), setup_xml)
+        _os = _jra_engine()
+        cwd = os.getcwd()
+        try:
+            os.chdir(wdir)
+            _os.run_jra(osim_modelPath=model_path, ik_output=ik_file, grf_xml=grf_xml,
+                        setup_xml=setup_xml, actuators=_fs,
+                        muscle_force_path=tmp, saveFileName=sto)
+        finally:
+            os.chdir(cwd)
+        _, d0 = read_sto(sto)
+        shutil.rmtree(wdir, ignore_errors=True)
 
     t0 = d0["time"].to_numpy()
     base_rows = df.source.isin([NONMUSCLE_SOURCE, RESERVE_SOURCE])   # a re-split folds back first
@@ -531,28 +548,34 @@ def split_ligaments(model_path, ik_file, grf_xml, forces_file, out_dir, jra_colu
     muscles = [m for m in model_muscles(model_path) if m in forces.columns]
     zero = muscles + ([c for c in forces.columns if re.search(reserve_pattern, c)]
                       if base_src == NONMUSCLE_SOURCE else [])
-    _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
-    wdir = os.path.join(out_dir, "_par", "no_ligament")
-    os.makedirs(wdir, exist_ok=True)
-    tmp, sto = os.path.join(wdir, "forces.sto"), os.path.join(wdir, "JRA_no_ligament.sto")
-    setup_xml = os.path.join(wdir, "setup_JRA_contrib.xml")
-    m0 = _model_without_ligaments(model_path, os.path.join(wdir, "model_no_ligaments.osim"))
-    # the copy lives elsewhere: point its Geometry search at the original folder is not needed for JRA
-    f = forces.copy()
-    f[zero] = 0.0
-    write_sto(tmp, header, f)
-    if setup_template and os.path.exists(setup_template):
-        shutil.copyfile(os.path.abspath(setup_template), setup_xml)
-    _os = _jra_engine()
-    cwd = os.getcwd()
-    try:
-        os.chdir(wdir)
-        _os.run_jra(osim_modelPath=m0, ik_output=ik_file, grf_xml=grf_xml,
-                    setup_xml=setup_xml, actuators=_fs, muscle_force_path=tmp, saveFileName=sto)
-    finally:
-        os.chdir(cwd)
-    _, d0 = read_sto(sto)
-    shutil.rmtree(wdir, ignore_errors=True)
+    _one = _subsets_engine()
+    if _one is not None:
+        # one pyosim pass decomposed this trial: the no-ligament baseline from the same pass (see _subsets_engine)
+        _tag = "__no_ligaments__" + ("__no_reserves__" if base_src == NONMUSCLE_SOURCE else "")
+        d0 = _one.run_jra_subsets(model_path, ik_file, grf_xml, forces_file, {_tag: set()})[_tag]
+    else:
+        _fs = _so_force_set(forces_file, out_dir) if force_set == "auto" else force_set
+        wdir = os.path.join(out_dir, "_par", "no_ligament")
+        os.makedirs(wdir, exist_ok=True)
+        tmp, sto = os.path.join(wdir, "forces.sto"), os.path.join(wdir, "JRA_no_ligament.sto")
+        setup_xml = os.path.join(wdir, "setup_JRA_contrib.xml")
+        m0 = _model_without_ligaments(model_path, os.path.join(wdir, "model_no_ligaments.osim"))
+        # the copy lives elsewhere: point its Geometry search at the original folder is not needed for JRA
+        f = forces.copy()
+        f[zero] = 0.0
+        write_sto(tmp, header, f)
+        if setup_template and os.path.exists(setup_template):
+            shutil.copyfile(os.path.abspath(setup_template), setup_xml)
+        _os = _jra_engine()
+        cwd = os.getcwd()
+        try:
+            os.chdir(wdir)
+            _os.run_jra(osim_modelPath=m0, ik_output=ik_file, grf_xml=grf_xml,
+                        setup_xml=setup_xml, actuators=_fs, muscle_force_path=tmp, saveFileName=sto)
+        finally:
+            os.chdir(cwd)
+        _, d0 = read_sto(sto)
+        shutil.rmtree(wdir, ignore_errors=True)
     t0 = d0["time"].to_numpy()
     rows, done = [], set()
     for j, g in df.groupby("joint", sort=False):
@@ -1034,6 +1057,25 @@ def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_point
     s = 1.0 / body_weight if body_weight else 1.0
     unit = "BW" if body_weight else "N"
     d = df.assign(group=df.source.map(stack_group))
+    # a source of "Other muscles" that reaches split_pct % of a joint's |JCF| gets its own band and colour
+    # (muscle_style.split_pct in project.yaml / session.yaml, default 2; 0 = never). Instants where |JCF| is
+    # below 10 % of its peak are not counted: a few newtons there are a large share of almost nothing (2026-12-03)
+    from bioscout.plot import muscle_style as _ms
+    _st = _ms.load(os.path.dirname(os.path.abspath(save)) if save else None)
+    split = []
+    if _st.split_pct > 0:
+        _o = d[d.group == "Other muscles"]
+        _ref = _o.total_mag.abs()
+        _ok = _ref >= 0.10 * _o.groupby("joint").total_mag.transform(lambda v: v.abs().max())
+        _sh = (100 * _o.along_total.abs() / _ref.where(_ref > 1e-9))[_ok].groupby(_o.source[_ok]).max()
+        _nm = lambda s_: re.sub(r"_[rl]$", "", re.sub(r"^[RL]\s+", "", str(s_)).strip())
+        _big = _sh[_sh >= _st.split_pct].sort_values(ascending=False)
+        if len(_big):
+            _m = d.source.isin(_big.index) & (d.group == "Other muscles")
+            d.loc[_m, "group"] = d.loc[_m, "source"].map(_nm)
+            split = list(dict.fromkeys(_nm(s_) for s_ in _big.index))
+    stack_order = [g_ for g_ in STACK_ORDER if g_ != "Other muscles" and STACK_ORDER.index(g_) < STACK_ORDER.index("Other muscles")] \
+        + split + STACK_ORDER[STACK_ORDER.index("Other muscles"):]
     t0, t1 = float(d.time.min()), float(d.time.max())
     xg = np.linspace(0, 100, n_points)
 
@@ -1050,7 +1092,8 @@ def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_point
     rows = grid
     joint_names = [next((j for j in r if j), "").rsplit("_", 1)[0] for r in grid] \
         if col_titles else [None] * len(rows)
-    col = _stack_colors(os.path.dirname(os.path.abspath(save)) if save else None)
+    col = dict(_st.group_colors)
+    col.update({g_: _st.color(g_) for g_ in split})
     hatch = {"Reserve actuators": "///"}
     nr, nc = len(rows), len(rows[0]) if rows else 1
     fig, ax = plt.subplots(nr, nc, figsize=(4.6 * nc, 2.2 * nr + 1.6), squeeze=False,
@@ -1066,7 +1109,7 @@ def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_point
             per = g.groupby(["group", "time"]).along_total.sum()
             pos = np.zeros_like(xg)
             neg = np.zeros_like(xg)
-            for grp in STACK_ORDER:
+            for grp in stack_order:
                 if grp not in per.index.get_level_values(0):
                     continue
                 y = per.loc[grp]
@@ -1105,7 +1148,7 @@ def plot_contribution_stack(df, save=None, body_weight=None, title=None, n_point
                 a.set_xlabel("% trial")
     if title:
         fig.suptitle(title, fontweight="bold")
-    order = [grp for grp in STACK_ORDER if grp in used]
+    order = [grp for grp in stack_order if grp in used]
     h = [Patch(facecolor=col[grp], hatch=hatch.get(grp),
                edgecolor="white" if grp in hatch else col[grp], label=grp) for grp in order]
     h.append(Line2D([], [], color="k", lw=1.1, label="|JCF|"))

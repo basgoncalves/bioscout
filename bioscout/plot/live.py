@@ -126,7 +126,9 @@ def _code_stamp():
     keeps serving with the old file names, so it is restarted when this changes."""
     here = os.path.dirname(os.path.abspath(__file__))
     pk = os.path.dirname(here)
-    fs = [__file__, os.path.join(pk, "simulate", "jra_files.py"), os.path.join(pk, "simulate", "mf_files.py")]
+    fs = [__file__, os.path.join(pk, "simulate", "jra_files.py"), os.path.join(pk, "simulate", "mf_files.py"),
+          # what builds the pages' data (2026-12-02: a new field, e.g. "literature", never reached a running server)
+          *(os.path.join(here, n) for n in ("session_summary.py", "project_summary.py", "session_reduce.py", "literature.py"))]
     return max((os.path.getmtime(f) for f in fs if os.path.isfile(f)), default=0.0)
 
 
@@ -279,7 +281,7 @@ def _cfg(ses):
     try:
         import yaml
         with open(os.path.join(ses, "session.yaml"), encoding="utf-8") as fh:
-            return yaml.safe_load(fh) or {}
+            return __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(fh) or {})      # step-grouped iterations -> flat
     except Exception:                                            # noqa: BLE001
         return {}
 

@@ -1,4 +1,4 @@
-"""mew (muscle extrapolation web) -- a Python-native, always-answers muscle force estimator.
+"""mew (Muscle Estimation Workflow) -- a Python-native, always-answers muscle force estimator.
 
 CEINMS's hybrid EMG-informed solve, rebuilt in numpy/scipy, with a tier ladder
 so it returns forces from as little as height + mass + a model + kinematics, and

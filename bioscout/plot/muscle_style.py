@@ -8,7 +8,7 @@ Defaults live in this file. A project overrides them in ``project.yaml``, a sess
 in its ``session.yaml`` (session wins), with the same block in both::
 
     muscle_style:
-      split_pct: 5                 # muscles of "Other muscles" carrying >= 5 % of the
+      split_pct: 2                 # muscles of "Other muscles" carrying >= 2 % of the
                                    # total get their own band (0 = never split)
       groups:                      # group -> muscle-name prefixes (side suffix stripped)
         Adductors: [addbrev, addlong, addmag]
@@ -63,9 +63,9 @@ MUSCLE_COLORS = {
 }
 
 #: used, in order, for split muscles with no colour in MUSCLE_COLORS
-SPARE = ["#00e5ff", "#ff00aa", "#4b0082", "#808000", "#ff7f50", "#008080"]
+SPARE = ["#00e5ff", "#ff00aa", "#808000", "#ff7f50", "#008080", "#8c564b", "#bcbd22", "#17becf", "#4b0082", "#9467bd"]
 
-SPLIT_PCT = 5.0
+SPLIT_PCT = 2.0
 OTHER = "Other muscles"
 
 

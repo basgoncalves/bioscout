@@ -211,11 +211,7 @@ def calibrate(setupXML_path=None):
     setupXML.find("outputDirectory").text = outputDirectory
     utils.save_pretty_xml(ET.ElementTree(setupXML), setupXML_path)
     
-    # Open setup file in default viewer
-    try:
-        os.startfile(setupXML_path)
-    except Exception as e:
-        print(f"Error opening setup XML file: {e}")
+    print(f"[CEINMS] calibration setup: {setupXML_path}")      # printed, not opened in an editor (2026-12-04)
 
     os.makedirs(outputDirectory, exist_ok=True)
     

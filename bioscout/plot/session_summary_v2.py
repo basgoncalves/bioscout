@@ -41,7 +41,7 @@ from bioscout.plot.trial_summary import _inert, _read
 
 SUMMARY = "summary.html"                 # THE session summary since 2026-12-01 (was summary_v2.html beside the old page)
 CACHE = os.path.join("4_outputs", ".session_summary_v2_cache.json")
-CACHE_V = 2                        # bump when THIS file, live.collect or _thin change what a trial's curves are
+CACHE_V = 4                        # bump when THIS file, live.collect or _thin change what a trial's curves are
 HERE = os.path.dirname(os.path.abspath(__file__))
 #: where a curve is defined: a change to this file empties the cache by itself. The other files a
 #: trial goes through (this one, live.py, session_summary.py) also hold page and live-view code that
@@ -237,9 +237,9 @@ def _fast_reduce():
 
     m._py_r3, m.interp, m.norm, m.r3 = m.r3, interp, norm, r3
 
-    def reduce_trial(files, mass=0, emg_map=None, measured_side=""):
+    def reduce_trial(files, mass=0, emg_map=None, measured_side="", time_range=None):
         try:
-            return m.reduce_trial(files, mass, emg_map, measured_side)
+            return m.reduce_trial(files, mass, emg_map, measured_side, time_range)
         finally:                                                 # the plans are keyed on object ids of this trial
             plans.clear()
             memo.clear()
@@ -270,7 +270,8 @@ def _one(ses, it, tdir, cfg, side):
         d = collect(tdir, cfg=cfg, contrib=_contrib_fast)
         d["files"].pop("model_meshes.json", None)                # the meshes are packed once per iteration
         files = {k: (v if k in _v1.KEEP_WHOLE else _v1._thin(v)) for k, v in d["files"].items()}
-        red = _fast_reduce()(files, d.get("mass"), d.get("emgMap"), side)
+        _tr = ((cfg.get("trials") or {}).get(tn) or {}).get("time_range")       # session.yaml window (2026-12-03)
+        red = _fast_reduce()(files, d.get("mass"), d.get("emgMap"), side, _tr)
     except Exception as e:                                       # noqa: BLE001
         return {"r": None, "msg": f"  [session summary] {it}/{tn}: skipped ({type(e).__name__}: {e})"}
     if red is None:                                              # no inverse kinematics: nothing to draw
@@ -314,7 +315,8 @@ def _code_stamp():
 
 def _inputs(cfg, side):
     """What of session.yaml a trial's curves depend on (the cache key next to its files)."""
-    v = [float(cfg.get("body_mass") or 0), cfg.get("emg_map") or {}, side]
+    v = [float(cfg.get("body_mass") or 0), cfg.get("emg_map") or {}, side,
+         {k: (c or {}).get("time_range") for k, c in (cfg.get("trials") or {}).items()}]     # windows (2026-12-03)
     return hashlib.sha1(json.dumps(v, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -385,7 +387,7 @@ def collect_session(ses, log=None, use_cache=True, jobs=1, stats=None):
     cache = _load_cache(ses, code) if use_cache else {"trials": {}, "meshes": {}}
     new_cache = {"v": CACHE_V, "code": code, "trials": {}, "meshes": {}}
     slots, todo = [], []                       # every trial in page order; the ones to rebuild
-    for it, label, color in _v1._iterations(ses, cfg):
+    for it, label, color, _engine in _v1._iterations(ses, cfg):
         tdirs = sorted(os.path.dirname(p) for p in
                        glob.glob(os.path.join(ses, "3_iterations", it, "*", "external_biomechanics")))
         if not tdirs:

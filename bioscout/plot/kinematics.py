@@ -166,7 +166,7 @@ def _yaml_iterations(session):
     try:
         import yaml
         with io.open(os.path.join(session, "session.yaml"), encoding="utf-8") as f:
-            return (yaml.safe_load(f) or {}).get("iterations") or {}
+            return __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(f) or {}).get("iterations") or {}
     except Exception:                                          # noqa: BLE001
         return {}
 

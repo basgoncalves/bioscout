@@ -27,7 +27,7 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
                   jcf=False, jcf_joints=("hip_r", "hip_l", "knee_r", "knee_l"),
                   compare=True, plot=True, ceinms_compat=False,
                   theta_file=None, titin=False, jcf_weight=None,
-                  out_name=None, passive=True, max_reserve=None, emg_weight=None, verbose=True, jra_engine="pyosim") -> Dict[str, object]:
+                  out_name=None, passive=True, max_reserve=None, emg_weight=None, effort="activation", weights=None, out_subdir=None, verbose=True, jra_engine="pyosim", tendon="rigid", tendon_stiffness=1.0) -> Dict[str, object]:
     """Solve a trial and write every output into ``<trial>/mew/``.
 
     Returns a dict with the result, the paths written, the comparison tables and
@@ -40,6 +40,9 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     out_dir = output_dir(trial_dir)
     if out_name:        # side-by-side variants: muscle_forces/mew_<out_name>/
         out_dir = os.path.join(os.path.dirname(out_dir), f"mew_{out_name}")
+        os.makedirs(out_dir, exist_ok=True)
+    if out_subdir:      # a run inside the output folder: muscle_forces/mew/sensitivity/<tag>/ (sensitivity.py)
+        out_dir = os.path.join(out_dir, out_subdir)
         os.makedirs(out_dir, exist_ok=True)
     found = discover_trial(trial_dir)
     sess = read_session_yaml(trial_dir)
@@ -54,10 +57,15 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     say(f"\n[1/4] solving {os.path.basename(trial_dir)}")
     ma = analyser_from_trial_dir(trial_dir, model, height=height, mass=body_mass,
                                  theta_file=theta_file)
-    result = ma.run(tier=Tier(tier) if tier is not None else None,
+    ma.tendon = tendon                       # setup_mew.xml <tendon>: rigid | compliant (2026-12-03)
+    ma.tendon_stiffness = float(tendon_stiffness or 1.0)        # <tendon_stiffness>: x Thelen (compliant only)
+    if weights is not None and not hasattr(weights, "as_dict"):      # {alpha, beta, gamma, delta, zeta} of a setup_mew.xml
+        from .solver import SolverWeights
+        weights = SolverWeights(**{k: float(v) for k, v in dict(weights).items()})
+    result = ma.run(tier=Tier(tier) if tier is not None else None, weights=weights,
                     smoothing=smoothing, filter_hz=filter_hz,
                     titin=titin, jcf_weight=jcf_weight, passive=passive,
-                    max_reserve=max_reserve, emg_weight=emg_weight)
+                    max_reserve=max_reserve, emg_weight=emg_weight, effort=effort)
     say(f"      {result.summary()}")
     for w in result.provenance.warnings:
         say(f"      ! {w}")
@@ -69,6 +77,21 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     _prune_legacy(out_dir)
     written += result.write_outputs(out_dir)
     forces_path = os.path.join(out_dir, "MuscleForces.sto")
+    try:                                    # out.log: the solve frame by frame, as OpenSim's SO and IK logs
+        written.append(_write_out_log(os.path.join(out_dir, "out.log"), result, trial_dir, model, effort, passive, max_reserve, tendon, tendon_stiffness))
+    except Exception as e:                                   # noqa: BLE001 -- a record, never stops the run
+        say(f"      ! out.log not written ({type(e).__name__}: {e})")
+    try:                                    # the cost function this run used, next to its results (as setup_SO.xml)
+        from .setup_xml import write_setup, WEIGHTS as _WK
+        _pw = getattr(result.provenance, "weights", None) or {}
+        written.append(write_setup(os.path.join(out_dir, "setup_mew.xml"),
+                                   {**{k: float(_pw[k]) for k in _WK if k in _pw},
+                                    "effort": effort, "passive": bool(passive), "max_reserve": max_reserve,
+                                    "tendon": "compliant" if str(tendon).lower() in ("compliant", "elastic") else "rigid",
+                                    "tendon_stiffness": float(tendon_stiffness or 1.0)},
+                                   name=os.path.basename(trial_dir)))
+    except Exception as e:                                   # noqa: BLE001 -- a record, never stops the run
+        say(f"      ! setup_mew.xml not written ({type(e).__name__}: {e})")
     say(f"      wrote {len(written)} output files "
         f"(forces, activations, fibre/tendon lengths, reserves)")
 
@@ -187,6 +210,52 @@ def analyse_trial(trial_dir, model, *, height=None, mass=None, tier=None,
     return {"result": result, "out_dir": out_dir, "written": written,
             "comparisons": tables, "jcf": jcf_report, "jra": jra_path,
             "jcf_error": jcf_error, "manifest": manifest}
+
+
+_LSQ_STATUS = {-9: "FAILED (kept the previous frame)", -1: "infeasible", 0: "iteration limit", 1: "converged (optimality)",
+               2: "converged (cost)", 3: "converged (unconstrained optimum)"}
+
+
+def _write_out_log(path, result, trial_dir, model, effort, passive, max_reserve, tendon="rigid", tendon_stiffness=1.0):
+    """out.log of a mew run: its settings, then one line per frame (2026-12-02)."""
+    w = dict(getattr(result.provenance, "weights", None) or {})
+    t = np.asarray(result.times, float)
+    a = np.asarray(result.activations, float)
+    f = np.asarray(result.forces, float)
+    r = np.asarray(result.reserves, float) if result.reserves is not None else np.zeros((len(t), 0))
+    dofs = list(result.reserve_names) if r.shape[1] else []
+    sv = (result.series or {}).get("_solver")
+    L = [f"mew: {os.path.basename(trial_dir)}",
+         f"model: {model}",
+         f"tier: {result.tier.label}   muscles: {len(result.muscles)}   frames: {len(t)}   time: {t[0]:.4f} to {t[-1]:.4f} s",
+         "cost function: " + "  ".join(f"{k}={w[k]:g}" for k in ("alpha", "beta", "gamma", "delta", "zeta") if k in w)
+         + f"  effort={effort}  passive={'true' if passive else 'false'}  max_reserve={max_reserve if max_reserve else 'none'}"
+         + f"  tendon={tendon}" + (f" x{float(tendon_stiffness):g} stiffness" if float(tendon_stiffness or 1) != 1 else ""),
+         "columns: frame, time (s), solver status, iterations, cost, largest unmatched moment (N m) and its coordinate,",
+         "         sum of squared activations, highest activation and its muscle, muscles at activation >= 0.99, total muscle force (N)",
+         ""]
+    L.append(f"{'frame':>5} {'time':>9} {'status':<34} {'iter':>4} {'cost':>11} {'max|res|':>9} {'coordinate':<22} "
+             f"{'sum a2':>8} {'max a':>6} {'muscle':<18} {'a>=.99':>6} {'sum F':>9}")
+    bad = 0
+    for i in range(len(t)):
+        st, nit, cost = (sv[i, 0], sv[i, 1], sv[i, 2]) if sv is not None and i < len(sv) else (np.nan, np.nan, np.nan)
+        stxt = _LSQ_STATUS.get(int(st), str(st)) if np.isfinite(st) else "-"
+        bad += int(np.isfinite(st) and int(st) <= 0)
+        if r.shape[1]:
+            k = int(np.argmax(np.abs(r[i]))); rm, rn = abs(r[i, k]), dofs[k] if k < len(dofs) else ""
+        else:
+            rm, rn = 0.0, ""
+        m = int(np.argmax(a[i]))
+        L.append(f"{i:>5d} {t[i]:>9.4f} {stxt:<34} {(int(nit) if np.isfinite(nit) else 0):>4d} {cost:>11.4g} {rm:>9.3f} {rn:<22} "
+                 f"{float(np.sum(a[i] ** 2)):>8.3f} {a[i, m]:>6.3f} {result.muscles[m]:<18} {int(np.sum(a[i] >= 0.99)):>6d} {float(np.sum(f[i])):>9.0f}")
+    L += ["", f"frames not converged: {bad}/{len(t)}",
+          f"mean |unmatched moment|: {float(np.mean(np.abs(r))) if r.size else 0:.3f} N m   peak: {float(np.max(np.abs(r))) if r.size else 0:.3f} N m",
+          f"confidence: {result.confidence:.2f}"]
+    for wmsg in result.provenance.warnings:
+        L.append(f"! {wmsg}")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(L) + "\n")
+    return path
 
 
 #: Output names this package used BEFORE the one-quantity-per-file layout.

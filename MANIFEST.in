@@ -5,7 +5,6 @@
 # so the extraction that was meant to avoid the problem never had its input.
 recursive-include bioscout/simulate/ceinms/bin *.exe *.dll *.txt *.zip
 exclude bioscout/simulate/ceinms/bin/torch_cpu.dll
-recursive-include bioscout/simulate/mrs *.m
 recursive-include bioscout/config *.yaml *.xml
 recursive-include bioscout/session *.yaml
 recursive-include bioscout/setup_files *.xml *.txt

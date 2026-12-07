@@ -31,7 +31,7 @@ KIN_DOFS = (("hip_flexion", "hip flexion"), ("knee_angle", "knee angle"),
 def _session_cfg(sess: Path) -> dict:
     try:
         import yaml
-        return yaml.safe_load((sess / "session.yaml").read_text()) or {}
+        return __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load((sess / "session.yaml").read_text()) or {})
     except Exception:                                    # noqa: BLE001
         return {}
 

@@ -380,6 +380,30 @@ def calibration_param_ranges(params=None, params_override=None):
                 else str(v)) for k, v in out.items()}
 
 
+def sync_moment_arms(input_xml):
+    """Add to an inputData.xml every _MuscleAnalysis_MomentArm_<dof>.sto (dof_list) that exists next to its
+    _MuscleAnalysis_Length.sto but is not listed. -> the DOFs added."""
+    if not os.path.isfile(input_xml):
+        return []
+    tree = ET.parse(input_xml); root = tree.getroot(); base = os.path.dirname(os.path.abspath(input_xml))
+    lf = root.find("muscleTendonLengthFile"); ma = root.find("momentArmsFiles")
+    if lf is None or ma is None or not (lf.text or "").strip():
+        return []
+    ma_dir = os.path.dirname(os.path.normpath(os.path.join(base, lf.text.strip())))
+    have = {e.get("dofName") for e in ma.findall("momentArmsFile")}
+    added = []
+    for dof in settings.BatchSettings.dof_list:
+        f = os.path.join(ma_dir, f"_MuscleAnalysis_MomentArm_{dof}.sto")
+        if dof in have or not os.path.isfile(f):
+            continue
+        e = ET.SubElement(ma, "momentArmsFile"); e.set("dofName", dof); e.text = os.path.relpath(f, start=base)
+        added.append(dof)
+    if added:
+        tree.write(input_xml, encoding="utf-8", xml_declaration=True)
+        print(f"[CEINMS] {input_xml}: added moment arms for {', '.join(added)}")
+    return added
+
+
 def create_calibrationCfg(osimModelPath=None, inputPaths: list = [], outputPath: str = None,
                           params_override: dict = None):
     """
@@ -517,6 +541,15 @@ def create_calibrationCfg(osimModelPath=None, inputPaths: list = [], outputPath:
     # --- trialSet ---
     trialSet = ET.SubElement(root, "trialSet")
     trialSet.text = " ".join(inputPaths)
+    # every trial must give the moment arms of every DOF the calibration uses: an inputData.xml written before the
+    # muscle analysis had both legs (e.g. a walking trial, right side only) makes CEINMS stop with
+    # "moment arm file for hip_flexion_l not provided". Bring each one up to the moment-arm files now on disk.
+    _base = os.path.dirname(os.path.abspath(outputPath)) if outputPath else os.getcwd()
+    for _ip in inputPaths:
+        try:
+            sync_moment_arms(_ip if os.path.isabs(_ip) else os.path.join(_base, _ip))
+        except Exception as _e:                                  # noqa: BLE001
+            print(f"[CEINMS] could not check the moment arms of {_ip}: {_e}")
 
     tree = ET.ElementTree(root)
     utils.save_pretty_xml(tree, outputPath)

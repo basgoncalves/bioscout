@@ -47,12 +47,15 @@ def f_velocity(v):                     # v: fibre velocity / (vmax * lopt), shor
 
 
 def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, cutoff=6.0, log=print, prefix="SO",
-        passive=False, muscle_weights=None):
+        passive=False, muscle_weights=None, exponent=2.0, physiology=True, strength=1.0):
     """passive=False (default) matches OpenSim's StaticOptimization, which applies only the active
     fibre force a * F0 * fl * fv * cos(pennation); True adds the passive fibre force on top.
     muscle_weights: {name or name prefix: w} -> cost sum(w * a^2) instead of sum(a^2), e.g.
     {"iliacus": 5, "psoas": 5} to make the hip flexors 5x more expensive (default w = 1).
-    An exact name wins over a prefix; prefixes match both sides (iliacus_r, iliacus_l)."""
+    An exact name wins over a prefix; prefixes match both sides (iliacus_r, iliacus_l).
+    exponent: cost sum(w * |a|^exponent) (OpenSim's activation_exponent; 2 = sum of squares).
+    physiology=False: muscle force = a * F0, no force-length-velocity or pennation (OpenSim's
+    use_muscle_physiology=false). strength: every F0 x this."""
     model = model_path if isinstance(model_path, Model) else Model(model_path)
     osim = model_path if isinstance(model_path, str) else getattr(model, "path", None)
     paths = Paths(model, osim)
@@ -76,7 +79,7 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
     tau = np.stack([np.interp(t, tid, idd[:, ic.index(c + ("_force" if model.coords[c].translational else "_moment"))])
                     if (c + "_moment") in ic or (c + "_force") in ic else np.zeros(len(t)) for c in coords], 1)
     mus = paths.mus
-    F0 = np.array([m["F0"] for m in mus]); lopt = np.array([m["lopt"] for m in mus]); lts = np.array([m["lts"] for m in mus])
+    F0 = np.array([m["F0"] for m in mus]) * float(strength); lopt = np.array([m["lopt"] for m in mus]); lts = np.array([m["lts"] for m in mus])
     a0 = np.array([m["alpha"] for m in mus]); vmax = np.array([m["vmax"] for m in mus])
     h = lopt * np.sin(a0)
     lm = np.sqrt(np.maximum(L - lts, 1e-4) ** 2 + h ** 2); cosa = np.maximum(L - lts, 1e-4) / lm
@@ -95,8 +98,8 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
         if m["name"] in curves:                                               # the model's own Millard curves
             cfl, cfv = curves[m["name"]]
             fl[:, k] = cfl(nl[:, k]); fv[:, k] = cfv(nv[:, k])
-    Fa = F0 * fl * fv * cosa                                                  # per unit activation
-    Fp = F0 * f_passive(nl) * cosa if passive else np.zeros_like(Fa)
+    Fa = F0 * fl * fv * cosa if physiology else np.broadcast_to(F0, fl.shape).copy()   # per unit activation
+    Fp = F0 * f_passive(nl) * cosa if (passive and physiology) else np.zeros_like(Fa)
     log(f"[so] {sum(m['name'] in curves for m in mus)}/{len(mus)} muscles on Millard curves; passive fibre force "
         + ("included" if passive else "left out (as OpenSim)"))
     an = list(act); A_c = np.zeros((len(coords), len(an))); opt = np.array([act[a][1] for a in an])
@@ -117,10 +120,38 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
     if muscle_weights:
         log("[so] weighted muscles: " + ", ".join(f"{m['name']} x{w[k]:g}" for k, m in enumerate(mus) if w[k] != 1))
     n = len(t); X = np.zeros((n, len(mus) + len(an))); x = np.full(len(mus) + len(an), 0.05); x[len(mus):] = 0
-    viol = np.zeros(n); failed = 0
+    viol = np.zeros(n); failed = 0; pe = float(exponent)
+    if pe != 2 or not physiology or float(strength) != 1:
+        log(f"[so] activation exponent {pe:g}, muscle physiology {'on' if physiology else 'off'}, strength x{float(strength):g}")
+    qp = None
+    if pe == 2:                                                  # sum(w a^2): one QP, warm-started frame to frame
+        try:
+            import osqp
+            from scipy import sparse
+            nx, ncs = len(mus) + len(an), len(coords)
+            Afull = np.vstack([np.ones((ncs, nx)), np.eye(nx)])  # dense pattern: values change, structure does not
+            Kd = sparse.csc_matrix(Afull)
+            qp = osqp.OSQP()
+            qp.setup(P=sparse.csc_matrix(np.diag(2 * w)), q=np.zeros(nx), A=Kd,
+                     l=np.concatenate([np.zeros(ncs), lb]), u=np.concatenate([np.zeros(ncs), ub]),
+                     eps_abs=1e-9, eps_rel=1e-9, max_iter=20000, polish=True, verbose=False, warm_start=True)
+            rows = Kd.indices; cols = np.repeat(np.arange(nx), np.diff(Kd.indptr))
+            log("[so] solver: OSQP (quadratic cost, warm-started)")
+        except ImportError:
+            qp = None
     for i in range(n):
         A = np.hstack([R[i] * Fa[i][None], A_c]); b = tau[i] - R[i] @ Fp[i]
-        res = minimize(lambda z: z @ (w * z), x, jac=lambda z: 2 * w * z, method="SLSQP", bounds=list(zip(lb, ub)),
+        if qp is not None:
+            Mx = np.vstack([A, np.eye(A.shape[1])])
+            qp.update(Ax=Mx[rows, cols], l=np.concatenate([b, lb]), u=np.concatenate([b, ub]))
+            r = qp.solve()
+            ok = r.info.status_val in (1, 2) and r.x is not None and np.all(np.isfinite(r.x))
+            if ok:
+                x = np.clip(r.x, lb, ub); X[i] = x; viol[i] = np.abs(A @ x - b).max()
+                if i % 50 == 0:
+                    log(f"[so] frame {i + 1}/{n}")
+                continue                                         # else fall through to SLSQP for this frame
+        res = minimize(lambda z: float(np.sum(w * np.abs(z) ** pe)), x, jac=lambda z: pe * w * np.abs(z) ** (pe - 1) * np.sign(z), method="SLSQP", bounds=list(zip(lb, ub)),
                        constraints=[{"type": "eq", "fun": lambda z: A @ z - b, "jac": lambda z: A}],
                        options={"maxiter": 200, "ftol": 1e-8})
         x = np.clip(res.x, lb, ub); X[i] = x; viol[i] = np.abs(A @ x - b).max()
@@ -135,6 +166,9 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
               np.column_stack([t, forces, X[:, len(mus):] * opt]), name="Static Optimization", degrees=False)
     write_mot(os.path.join(out_dir, f"{prefix}_StaticOptimization_activation.sto"), cols,
               np.column_stack([t, acts, X[:, len(mus):]]), name="Static Optimization", degrees=False)
+    # normalised fibre length (rigid tendon) per muscle, for the sensitivity viewer's fibre-length view
+    write_mot(os.path.join(out_dir, "NormFibreLengths.sto"), ["time"] + [m["name"] for m in mus],
+              np.column_stack([t, nl]), name="Normalised fibre lengths", degrees=False)
     bad = int((viol > 1.0).sum())
     log(f"[so] done; moments matched to {np.median(viol):.3f} N·m median" + (f", {bad} frames off by > 1 N·m (raise the reserves)" if bad else ""))
     if failed:

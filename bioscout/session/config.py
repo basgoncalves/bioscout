@@ -799,6 +799,9 @@ class IterationKeys(_YamlEdit):
     emg_map: Optional[str] = None            # NAME of the session emg_map this iteration uses
     calibration: Optional[str] = None        # NAME of the CEINMS calibration config
     ceinms: dict = {}                        # alpha/beta/gamma, mode, calibrated for THIS iteration (over the session's)
+    so: dict = {}                            # {sensitivity: <setup_so_sensitivity xml in setupFiles/>}: `simulate ... so --sensitivity`
+    mew: dict = {}                           # {setup: <setup_mew xml in setupFiles/: the cost function>}; one mew per iteration, in muscle_forces/mew
+                                             # of `bioscout simulate <session> mew`; each run writes setup_mew.xml next to its results (2026-12-02)
     calibrated: bool = True                  # False: execute with the uncalibrated subject
     # display
     label: Optional[str] = None              # legend label (default: the iteration name)
@@ -1090,7 +1093,8 @@ def normalise_iterations(cfg, path=None, warn=_warn_once):
     out.pop("models", None)
     its = {}
     for name, block in blocks.items():
-        b = {k: v for k, v in dict(block or {}).items() if k != "name"}
+        from .steps import flatten as _flatten
+        b = {k: v for k, v in _flatten(dict(block or {})).items() if k != "name"}
         # the two old model keys -> ONE model. The SO model used to be named in
         # the file as a separate .osim; it is now derived from model_scaled.
         so = b.pop("so_model", None) or b.pop("model", None)
@@ -1883,7 +1887,8 @@ def _spec_to_dict(spec: SessionSpec) -> dict:
     if spec.models:
         d["iterations"] = {}
         for m in spec.models:
-            it: dict = {}
+            # engine first (2026-12-02): which engine computes every step of the iteration
+            it: dict = {"engine": m.engine or "opensim"}
             # uniform key order across every iteration
             if m.model_generic:   it["model_generic"] = m.model_generic
             if m.model_scaled:    it["model_scaled"] = m.model_scaled
@@ -1894,7 +1899,6 @@ def _spec_to_dict(spec: SessionSpec) -> dict:
             if not m.muscle_opt:     it["muscle_opt"] = False
             if m.so_actuators: it["so_actuators"] = m.so_actuators
             if m.so_residuals_from_id: it["so_residuals_from_id"] = True
-            it["engine"] = m.engine or "opensim"   # always written: which engine ran is part of the result
             if m.opt_neval is not None:   it["opt_neval"] = m.opt_neval
             if m.mvic_factor is not None: it["mvic_factor"] = m.mvic_factor
             if m.fmax_scaling: it["fmax_scaling"] = m.fmax_scaling
@@ -1909,7 +1913,8 @@ def _spec_to_dict(spec: SessionSpec) -> dict:
             if m.label and m.label != m.name: it["label"] = m.label
             if m.color and m.color != "black": it["color"] = m.color
             if m.group:         it["group"] = m.group
-            d["iterations"][m.name] = it
+            from .steps import nest as _nest          # written grouped by step: info / scale / ik / so / ... (2026-12-03)
+            d["iterations"][m.name] = _nest(it)
     return d
 
 
@@ -2413,6 +2418,8 @@ def load_session_yaml(path):
     _require_yaml()
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.load(f, Loader=_StrictLoader) or {}
+    from .steps import flat_iterations as _flat      # iterations grouped by step -> the flat keys (2026-12-03)
+    data = _flat(data)
     _check_iteration_names(data, path)
     _check_emg_maps(data, path)
     _check_calibration(data, path)

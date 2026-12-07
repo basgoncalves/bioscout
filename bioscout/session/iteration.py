@@ -1189,13 +1189,16 @@ class Iteration(IterationKeys):
             import yaml
             from bioscout.emg.ceinms_quality import apply_emg_quality
             _ses = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
-            _it = (yaml.safe_load(open(os.path.join(_ses, "session.yaml"), encoding="utf-8")) or {}) \
+            _it = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load(open(os.path.join(_ses, "session.yaml"), encoding="utf-8")) or {}) \
                 .get("iterations", {}).get(os.path.basename(os.path.abspath(self.path)), {}) or {}
             _drop = (_it.get("ceinms") or {}).get("emg_quality_drop")
             _qc = os.path.join(_ses, "2_experimental", "emg_quality.csv")
             _xml = os.path.join(self.path, "ceinms_calibration", "excitationGenerator.xml")
             if _drop and os.path.isfile(_qc) and os.path.isfile(_xml):
-                apply_emg_quality(_xml, _qc, drop=[_drop] if isinstance(_drop, str) else _drop)
+                # judged on the calibration (walking) trials only: quiet trials are labelled bad for having no
+                # bursts and would drop every channel (2026-12-03, as on the pyosim route)
+                _ct = set(self._resolve_calibration_trials() or []) or None
+                apply_emg_quality(_xml, _qc, drop=[_drop] if isinstance(_drop, str) else _drop, trials=_ct)
         except Exception as _e:                                    # noqa: BLE001
             print(f"[Session] {self.tag}: EMG quality not applied to the excitation generator ({_e})")
         return host.ceinms_uncalibrated_model
@@ -1872,6 +1875,31 @@ class Iteration(IterationKeys):
             emg_map = resolve_emg_map(self._cfg, self.iteration)
         except Exception:                                            # noqa: BLE001
             emg_map = None
+        # ceinms.emg_quality_drop (e.g. [bad, usable]): channels with that label in ANY trial of
+        # 2_experimental/emg_quality.csv leave the emg_map, so their muscles are predicted, not tracked
+        # (the pyosim route had ignored it; 2026-12-02). No csv -> refuse rather than track every channel
+        _drop = ce.get("emg_quality_drop")
+        if _drop and emg_map:
+            from bioscout.emg.ceinms_quality import read_quality as _rq
+            _qc = os.path.join(self.session_dir, "2_experimental", "emg_quality.csv")
+            if not os.path.isfile(_qc):
+                log(f"  [CEINMS pyosim ERROR] emg_quality_drop {_drop} but no {_qc} "
+                    f"(run: python -m bioscout.emg.classifyer <session>)")
+                return
+            _dl = {str(x).lower() for x in ([_drop] if isinstance(_drop, str) else _drop)}
+            # judged on the calibration (walking) trials only: quiet trials (standing, a static stance) are
+            # labelled bad simply for having no bursts, which would drop every channel (2026-12-03)
+            _ct = list(calibration_trials) if calibration_trials else (self._resolve_calibration_trials() or [])
+            _ct = _ct[:1]                                  # pyosim calibrates on ONE trial: judge on that one
+            _q = _rq(_qc, trials=set(_ct) or None)
+            log(f"  [CEINMS pyosim] EMG quality judged on {', '.join(_ct) or 'every trial'}")
+            _out = sorted(ch for ch, (worst, _) in _q.items() if worst in _dl)
+            emg_map = {ch: m for ch, m in emg_map.items() if ch not in _out}
+            log(f"  [CEINMS pyosim] EMG quality: dropped {len(_out)} channel(s) labelled {sorted(_dl)}: "
+                f"{', '.join(_out) or '-'}; {len(emg_map)} channel(s) tracked")
+            if not emg_map:
+                log("  [CEINMS pyosim ERROR] no EMG channel left after the quality filter")
+                return
         cal_dir = os.path.join(self.path, "ceinms_calibration")
         cal_json = os.path.join(cal_dir, "calibration.json")
 
@@ -2477,6 +2505,54 @@ class Iteration(IterationKeys):
                     log(f"  [FORWARD ERROR] {tn}: {e}")
 
         if do_mew:
+            # session.yaml iterations.<it>.mew: {setup: <setup_mew xml>}. ONE mew per iteration: muscle_forces/mew.
+            # setup: the cost function (simulate/mew/setup_xml.py), a file of the project's setupFiles/
+            # (or a path relative to this iteration's folder, or absolute). output: muscle_forces/mew or
+            # muscle_forces/mew_<name>. What the caller passes (command-line flags) wins (2026-12-02)
+            try:
+                import yaml as _yaml
+                from bioscout.simulate.mew.setup_xml import read_setup as _mew_read
+                _ses = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
+                _doc = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(_yaml.safe_load(open(os.path.join(_ses, "session.yaml"), encoding="utf-8")) or {})
+                _ym = (_doc.get("iterations", {}).get(os.path.basename(os.path.abspath(self.path)), {}) or {}).get("mew") or {}
+                if not isinstance(_ym, dict) or any(k not in ("setup", "output") for k in _ym):
+                    raise ValueError("`mew:` takes two keys, setup and output")
+                _yo = {}
+                if _ym.get("setup"):
+                    _proj = os.path.abspath(os.path.join(_ses, os.pardir, os.pardir, os.pardir))
+                    _cands = [str(_ym["setup"])] if os.path.isabs(str(_ym["setup"])) else [
+                        os.path.join(_proj, str(_doc.get("setup_dir") or "setupFiles"), str(_ym["setup"])),
+                        os.path.join(os.path.abspath(self.path), str(_ym["setup"]))]
+                    _sx = next((c for c in _cands if os.path.isfile(c)), None)
+                    if _sx is None:
+                        raise FileNotFoundError(f"mew setup not found: {' | '.join(_cands)}")
+                    _yo.update(_mew_read(_sx))
+                    log(f"  [mew] setup: {os.path.normpath(_sx)} -> {_yo}")
+                if _ym.get("output"):                  # one mew per iteration (2026-12-02): always muscle_forces/mew
+                    _on = os.path.basename(str(_ym["output"]).replace("\\", "/").rstrip("/"))
+                    if _on != "mew":
+                        raise ValueError(f"one mew per iteration: the results are always in muscle_forces/mew "
+                                         f"(session.yaml mew.output {_ym['output']!r}: remove it)")
+                mew_opts = {**_yo, **(mew_opts or {})}
+                _mew_setup_file = _sx if _ym.get("setup") else None
+            except Exception as _me:                           # noqa: BLE001
+                log(f"  [mew ERROR] session.yaml mew settings: {type(_me).__name__}: {_me}")
+                raise
+            # --sensitivity: the <sensitivity> section of the setup, every run into muscle_forces/<mew>/sensitivity/
+            _sens = (mew_opts or {}).pop("sensitivity", None) if isinstance(mew_opts, dict) else None
+            if _sens:
+                from bioscout.simulate.mew.sensitivity import read_sensitivity as _rsens, run_sensitivity as _runsens
+                from bioscout.simulate.mew.setup_xml import DEFAULTS as _MD
+                _sfile = _sens.get("setup") or locals().get("_mew_setup_file")
+                _spec = _rsens(_sfile) if _sfile else None
+                if not _spec:
+                    raise ValueError(f"mew --sensitivity: no <sensitivity> section in the setup ({_sfile or 'no setup file'})")
+                _base = {**_MD, **(mew_opts.get("weights") or {}), **{k: mew_opts[k] for k in ("effort", "passive", "max_reserve", "tendon", "tendon_stiffness") if k in mew_opts}}
+                os.environ["BIOSCOUT_JRA_ENGINE"] = "opensim" if self.engine == "opensim" else "pyosim"   # never mix engines
+                for tn in names:
+                    t = self.trial(tn)
+                    _runsens(t.path, t.model_dir, _base, _spec, mass=self.trial_config(tn).get("body_mass"),
+                             out_name=mew_opts.get("out_name"), jobs=_sens.get("jobs", 1), replace=replace)
             _stage("mew (Python muscle solver -> JRA)",
                    trials=names,
                    model=_model_disp("SO"),
@@ -2506,6 +2582,9 @@ class Iteration(IterationKeys):
                         t.run_so(replace=False)
                     _cfg = self.trial_config(tn)
                     _o = dict(jcf=True, plot=True)
+                    # engine rule (CLAUDE.md, 2026-12-03): an OpenSim iteration computes mew's JRA with OpenSim,
+                    # a pyosim iteration with pyosim -- never the other engine's JRA on this iteration's forces
+                    _o["jra_engine"] = "opensim" if self.engine == "opensim" else "pyosim"
                     _o.update(mew_opts or {})
                     _r = _mew(t.path, t.model_dir,
                               mass=_cfg.get("body_mass"), **_o)
@@ -2523,6 +2602,8 @@ class Iteration(IterationKeys):
                     if os.path.isfile(_jra_m):
                         try:
                             os.makedirs(_J, exist_ok=True)
+                            # joint_contact_forces/jra_mew.sto, next to jra_so.sto (a copy: the mew folder stays complete)
+                            shutil.copyfile(_jra_m, os.path.join(_J, f"jra_{_mdir}.sto"))
                             t.plot_jra_comparison(
                                 so_only=True, primary=_jra_m, labels=(_lab, ""),
                                 save_path=os.path.join(_J, f"jra_{_mdir}.png"), sides="both",

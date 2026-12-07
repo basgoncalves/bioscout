@@ -46,7 +46,7 @@ body.v2 #theme.tiny{border:1px solid var(--line);text-decoration:none;background
 body.v2 header label,body.v2 .sec > h2 label{position:relative;display:inline-flex;align-items:center;gap:5px;padding:2px 9px;
   border:1px solid var(--line);border-radius:4px;background:var(--panel);font:400 12px/1.5 ${BODY};color:var(--fg);user-select:none}
 body.v2 header label:has(input[type=radio]),body.v2 .sec > h2 label:has(input[type=radio]){border-radius:999px}
-body.v2 header label input,body.v2 .sec > h2 label input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+body.v2 header label input:not([type=text]),body.v2 .sec > h2 label input:not([type=text]){appearance:none;-webkit-appearance:none;position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
 body.v2 header label:hover,body.v2 .sec > h2 label:hover{border-color:var(--mute)}
 body.v2 header label:has(input:checked),body.v2 .sec > h2 label:has(input:checked){background:var(--accent);border-color:var(--accent);color:var(--on) !important}
 body.v2 header label:has(input:disabled),body.v2 .sec > h2 label:has(input:disabled){opacity:.4;border-style:dashed}
@@ -100,7 +100,7 @@ body.v2 .leg{margin:10px 24px 0;gap:5px 18px;justify-content:flex-start;color:va
 
 /* ---- summary table ---- */
 body.v2 .topbox{padding:0 24px;gap:10px;grid-template-columns:minmax(0,max-content) minmax(300px,1fr) minmax(320px,1.15fr)}
-@media (max-width:1300px){body.v2 .topbox{grid-template-columns:1fr 1fr}} @media (max-width:800px){body.v2 .topbox{grid-template-columns:1fr}}
+@media (max-width:1300px){body.v2 .topbox{grid-template-columns:1fr 1fr}} body.v2 .single .topbox{grid-template-columns:minmax(420px,1.2fr) minmax(360px,1fr)} body.v2 .single .m3l,body.v2 .single .m3r{height:min(80vh,820px)} @media (max-width:900px){body.v2 .single .topbox{grid-template-columns:1fr}} @media (max-width:800px){body.v2 .topbox{grid-template-columns:1fr}}
 /* the first column is as wide as the table and no wider: the notes under it wrap to that width */
 body.v2 .topbox > div:first-child{min-width:0} body.v2 .actsets,body.v2 .notes{width:0;min-width:100%}
 body.v2 .tabscroll{margin:0;border:1px solid var(--line);border-radius:3px;background:var(--panel)}
@@ -209,6 +209,9 @@ function highlights(root) {
     return { name: cb.dataset.hl, label: lab ? lab.textContent.trim() : cb.dataset.hl, color: sw ? sw.style.background : "" }; };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const paint = () => {
+    // Lines "per method" / "per participant" / "groups": the iteration is the one picked next to the Lines buttons, no highlights (2026-12-03)
+    const by = (root.querySelector("input[name=by]:checked") || {}).value;
+    row.style.display = by && by !== "it" ? "none" : "";
     const all = boxes(), on = all.filter((c) => c.checked).slice(0, 3), free = all.filter((c) => !c.disabled || c.checked);
     const b = el("b", "", "Highlight"); b.title = "up to 3 iterations: their models in the 3D view, their lines thick in the plots, their panels under Muscle contributions";
     row.replaceChildren(b);
@@ -221,15 +224,10 @@ function highlights(root) {
         o.selected = !!cur && cur.name === f.name; o.disabled = c.checked && !(cur && cur.name === f.name); sel.appendChild(o); }
       slot.append(dot, sel); row.appendChild(slot);
     }
-    if (over) { ov.checked = over.checked; row.appendChild(ovLab); }
     row.appendChild(el("span", "v2hint", "3D view, thick lines, contribution panels"));
   };
-  // the 3D view's own "overlay" tick (models on top of each other, not side by side), within reach up here
-  const over = root.querySelector("#m3over"), ovLab = el("label", "", ""), ov = el("input");
-  ov.type = "checkbox"; ovLab.append(ov, "overlay models"); ovLab.title = "3D view: draw the highlighted models on top of each other instead of side by side";
-  if (over) over.addEventListener("change", () => { ov.checked = over.checked; });
+  // "overlay models" is the 3D view's own tick ("overlay", in its bar): no copy in the sticky header (2026-12-02)
   row.addEventListener("change", (ev) => {
-    if (ev.target === ov) { ev.stopPropagation(); if (over && over.checked !== ov.checked) over.click(); return; }
     const sel = ev.target.closest && ev.target.closest("select[data-slot]"); if (!sel) return;
     const all = boxes(), on = all.filter((c) => c.checked), old = on[+sel.dataset.slot], nw = all.find((c) => c.dataset.hl === sel.value);
     if (old && old !== nw) old.click();                          // untick first: the page keeps 3 at most
@@ -246,6 +244,8 @@ function highlights(root) {
     clearTimeout(warnT); warnT = setTimeout(() => paint(), 2500);
   }, { capture: true, ...SIG() });
   const sync = () => {
+    const by = (root.querySelector("input[name=by]:checked") || {}).value;
+    if (by && by !== "it") return;                               // the page lays those panels out itself
     const on = boxes().filter((c) => c.checked).map((c) => c.dataset.hl).slice(0, 3), nsel = root.querySelector("#mcn");
     if (!on.length || !nsel) return;
     if (+nsel.value !== on.length) { nsel.value = on.length; nsel.dispatchEvent(new Event("change")); }
@@ -257,8 +257,8 @@ function highlights(root) {
   // the panels' own count picker is hidden here: take its "· panels" caption away too, and say where the pick is made
   const nsel = root.querySelector("#mcn");
   if (nsel && nsel.previousSibling && nsel.previousSibling.nodeType === 3) nsel.previousSibling.textContent = "";
-  for (const p of root.querySelectorAll("p.note")) if (/pick it in the panel's dropdown/.test(p.textContent))
-    p.textContent = p.textContent.replace(/one panel per iteration \(pick it in the panel's dropdown\)/, "one panel per highlighted iteration (Highlight, in the bar above, or the table's 3D column)");
+  { const w = root.querySelector("#mcwhat");
+    if (w) { w.dataset.base = "one panel per highlighted iteration (Highlight, in the bar above, or the table's 3D column)"; w.textContent = w.dataset.base; } }
   return () => { try { paint(); sync(); } catch (e) { console.warn("summary_v2 highlights", e); } };
 }
 

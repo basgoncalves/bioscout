@@ -1,4 +1,4 @@
-# mew (muscle extrapolation web) — a Python-native, always-answers muscle force estimator
+# mew (Muscle Estimation Workflow) — a Python-native, always-answers muscle force estimator
 
 **Status:** draft / skeleton (2026-09-02)
 **Home:** `bioscout/simulate/mew/` (moved from `FAIS_machine_learning/code/muscle_analyser` and renamed, 2026-09-10)

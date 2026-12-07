@@ -49,7 +49,7 @@ def model_for(trial: Path):
     trial = Path(trial)
     sess = trial.parents[2]
     try:
-        cfg = yaml.safe_load((sess / "session.yaml").read_text()) or {}
+        cfg = __import__('bioscout.session.steps', fromlist=['flat_iterations']).flat_iterations(yaml.safe_load((sess / "session.yaml").read_text()) or {})
     except Exception:                                    # noqa: BLE001
         return None
     it = (cfg.get("iterations") or {}).get(trial.parent.name) or {}

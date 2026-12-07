@@ -1662,7 +1662,7 @@ def write_body_positions(osim_modelPath, ik_output, out_path):
 
 
 def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
-         setupXmlPath=None):
+         setupXmlPath=None, lowpass=6):
     """
     Example usage:
     main(osim_modelPath='path/to/model.osim',
@@ -1754,7 +1754,7 @@ def run_id(osimModelPath=None, ikOutputPath=None, grfXmlPath=None,
     idTool.setResultsDir(os.path.relpath(resultsDir, start=os.path.dirname(setupXmlPath)))
     
     # Set lowpass filter frequency
-    idTool.setLowpassCutoffFrequency(6)
+    idTool.setLowpassCutoffFrequency(float(lowpass))            # 6 Hz unless simulate/id_sensitivity.py varies it
     
     # Print the setup to XML
     idTool.printToXML(setupXmlPath)
@@ -2045,7 +2045,10 @@ def reserve_actuator_plan(model, actuators_path, model_path=""):
 
 @_quiet_console
 def run_so(osim_modelPath=None, ik_output=None, grf_xml=None,
-           setup_xml=None, actuators=None, resultsDir=None):
+           setup_xml=None, actuators=None, resultsDir=None,
+           activation_exponent=None, use_muscle_physiology=True, lowpass=6):
+    # activation_exponent / use_muscle_physiology / lowpass: OpenSim's own StaticOptimization settings, at their
+    # values so far by default; simulate/so_sensitivity.py varies them (2026-12-02)
     if not osim_modelPath:
         osim_modelPath = input("Enter the path to the OpenSim model file (.osim): ").strip('"')
 
@@ -2093,7 +2096,9 @@ def run_so(osim_modelPath=None, ik_output=None, grf_xml=None,
     so.setStartTime(motion.getFirstTime())
     so.setEndTime(motion.getLastTime())
     so.setInDegrees(True)
-    so.setUseMusclePhysiology(True)
+    so.setUseMusclePhysiology(bool(use_muscle_physiology))
+    if activation_exponent is not None:
+        so.setActivationExponent(float(activation_exponent))
     so.setUseModelForceSet(True)
     
     
@@ -2110,7 +2115,7 @@ def run_so(osim_modelPath=None, ik_output=None, grf_xml=None,
         so_analyze_tool.getForceSetFiles().append(
             os.path.relpath(actuators, start=os.path.dirname(setup_xml)))
 
-    so_analyze_tool.setLowpassCutoffFrequency(6)
+    so_analyze_tool.setLowpassCutoffFrequency(float(lowpass))
     
     # Add StaticOptimization analysis to the tool
     so_analyze_tool.updAnalysisSet().cloneAndAppend(so)

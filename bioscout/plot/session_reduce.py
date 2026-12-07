@@ -47,7 +47,7 @@ JOINTS = [
     dict(key="ankle", coord="ankle_angle", jra=lambda s: re.compile(rf"^ankle_{s}_on_talus_{s}_in_talus_{s}_f[xyz]$"),
          mk=["TIB", "SHANK", "CAFI", "MAL", "MMA", "LMA", "HEE", "MT", "MET", "TOE"]),
 ]
-MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle"]
+MOMENT_DOFS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle"]   # knee_adduction: models that have it (2026-12-03)
 MA_COORDS = ["hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle"]
 KEY_MUSCLES = ["glmax1", "glmed1", "iliacus", "addlong", "recfem", "vaslat", "vasmed", "bflh", "semiten", "gasmed",
                "soleus", "tibant"]
@@ -183,7 +183,7 @@ def emg_column(cols, ch):
 
 
 # ---- summaryData + reduce -----------------------------------------------------------------------
-def reduce_trial(files, mass=0, emg_map=None, measured_side=""):
+def reduce_trial(files, mass=0, emg_map=None, measured_side="", time_range=None):
     """-> {"R": curves, "B": body positions | None, "Q": body quaternions | None, "G": ground reaction
     vectors | None, "dur": window length (s), "mass"}, or None without IK."""
     mass = mass or 0
@@ -237,6 +237,12 @@ def reduce_trial(files, mass=0, emg_map=None, measured_side=""):
     t = [x for x in tk if in_win(x)]
     if len(t) <= 2:
         t = tk
+    # the trial's window in session.yaml (time_range) wins over whatever span the result files have, so a run
+    # left over from an older, longer window is drawn over the current one -- not stretched (2026-12-03)
+    if time_range and len(time_range) == 2:
+        _w = [x for x in t if float(time_range[0]) - 1e-6 <= x <= float(time_range[1]) + 1e-6]
+        if len(_w) > 2:
+            t = _w
     bw = mass * 9.81 if mass else 0
     T = r3(t)                                                    # the page's time axis (summaryData's D.t)
     nm = lambda y, d=3: norm(T, y, d=d)                          # noqa: E731

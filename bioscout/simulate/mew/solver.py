@@ -3,7 +3,7 @@
 Objective, per frame, over activations ``a`` in [0,1]^nm:
 
     J(a) = alpha * || W (R F(a) - M_target) ||^2      moment tracking
-         + beta  * || a ||^2                          effort
+         + beta  * || a ||^2                          effort  (effort="force": || F(a) / BW ||^2, "moment": sum_m || W r_m F_m ||^2)
          + gamma * || S (a - a_emg) ||^2              EMG tracking (mapped muscles)
          + delta * || a - a_prev ||^2                 temporal smoothing
          + eps   * || a - a_prior ||^2                ML / warm-start prior
@@ -60,11 +60,16 @@ class SolverWeights:
     delta: float = 0.5       # temporal smoothing
     eps: float = 0.0         # ML / prior tracking
     zeta: float = 0.0        # minimise joint (contact) load proxy
+    rho: float = 1.0         # reserve cost (constrained form): rho * sum (r / max_reserve)^2
+    zeta_hip: float = 1.0    # per-joint multipliers of zeta (2026-12-03)
+    zeta_knee: float = 1.0
+    zeta_ankle: float = 1.0
     activation_power: int = 2
 
     def as_dict(self):
         return {"alpha": self.alpha, "beta": self.beta, "gamma": self.gamma,
-                "delta": self.delta, "eps": self.eps, "zeta": self.zeta}
+                "delta": self.delta, "eps": self.eps, "zeta": self.zeta, "rho": self.rho,
+                "zeta_hip": self.zeta_hip, "zeta_knee": self.zeta_knee, "zeta_ankle": self.zeta_ankle}
 
 
 MODE_PRESETS = {
@@ -97,8 +102,16 @@ class FrameSolver:
                  max_force_scale: float = 1.0, passes: Optional[int] = None,
                  tol: float = 1e-3, titin: Optional[TitinModel] = None,
                  dofs=None, body_weight: Optional[float] = None, passive: bool = True,
-                 max_reserve: Optional[float] = None):
+                 max_reserve: Optional[float] = None, effort: str = "activation"):
         self.mtu = mtu
+        #: effort term: "activation" = beta * sum a^2 (default, as OpenSim's SO); "force" = beta * sum (F / BW)^2
+        #: with F the total muscle force (active + passive), so strong and weak muscles pay the same per newton
+        #: and the solver prefers large moment arms over large muscles (2026-12-02)
+        #: "moment" = beta * sum_m sum_c (W_c r_cm F_m)^2: each muscle's moment about every coordinate it crosses,
+        #: in the same normalised units as the tracking term (2026-12-03)
+        if effort not in ("activation", "force", "moment"):
+            raise ValueError(f"effort must be 'activation', 'force' or 'moment', not {effort!r}")
+        self.effort = effort
         #: passive=False: the passive fibre force is left out (force = gain * a only), as OpenSim's
         #: static optimisation reports it -- for comparing mew with SO (2026-11-27)
         self.passive = bool(passive)
@@ -183,6 +196,8 @@ class FrameSolver:
         n_passes_used = 0
         p_lts = self.mtu.p.l_ts
 
+        #: per frame, for out.log: lsq_linear status, iterations, cost, first-order optimality (last pass)
+        flog = np.full((nt, 4), np.nan)
         sa, sb = np.sqrt(w.alpha), np.sqrt(w.beta)
         sg, sd, se = np.sqrt(w.gamma), np.sqrt(w.delta), np.sqrt(w.eps)
 
@@ -210,8 +225,16 @@ class FrameSolver:
                 blocks = [sa * A_mom]
                 rhs = [sa * b_mom]
 
-                blocks.append(sb * np.eye(nm))                    # effort
-                rhs.append(np.zeros(nm))
+                if self.effort == "moment":                       # effort = muscle moments, normalised as the tracking
+                    km = np.sqrt(np.sum((R * dw[:, None]) ** 2, axis=0))          # |W r_m| per muscle
+                    blocks.append(sb * np.diag(km * gain))
+                    rhs.append(-sb * km * st.passive * self.max_force_scale)
+                elif self.effort == "force":                      # effort = muscle force, in body weights
+                    blocks.append(sb * np.diag(gain) / self.body_weight)
+                    rhs.append(-sb * st.passive * self.max_force_scale / self.body_weight)
+                else:                                             # effort = activation
+                    blocks.append(sb * np.eye(nm))
+                    rhs.append(np.zeros(nm))
 
                 if w.gamma > 0 and s_emg.any():                   # EMG tracking
                     blocks.append(sg * np.diag(s_emg))
@@ -221,13 +244,14 @@ class FrameSolver:
                     blocks.append(sd * np.eye(nm))
                     rhs.append(sd * a_prev)
 
-                if groups:                                        # joint load
-                    for idx in groups.values():
+                if groups:                                        # joint load, zeta x the joint's own multiplier
+                    for jn, idx in groups.items():
+                        zj = sz * np.sqrt(max(float(getattr(w, "zeta_" + jn.split("_")[0], 1.0)), 0.0))
                         cross = (np.max(np.abs(R[idx, :]), axis=0) > 1e-3).astype(float)
-                        if not cross.any():
+                        if not cross.any() or zj == 0:
                             continue
-                        blocks.append(sz * (cross * gain)[None, :] / self.body_weight)
-                        rhs.append(np.array([-sz * (cross @ (st.passive * self.max_force_scale))
+                        blocks.append(zj * (cross * gain)[None, :] / self.body_weight)
+                        rhs.append(np.array([-zj * (cross @ (st.passive * self.max_force_scale))
                                              / self.body_weight]))
 
                 if use_prior:                                     # ML prior
@@ -237,12 +261,15 @@ class FrameSolver:
                 if self.max_reserve:
                     # unknowns [a, r]: R*gain*a + r = target (hard), |r| <= max_reserve,
                     # r costs like an activation of a muscle with 1 N m * max_reserve strength
+                    # Constrained form (2026-12-03): min beta E + zeta JCF + gamma EMG + delta smooth + rho sum (r/rm)^2
+                    # s.t. R F(a) + r = M_ID -- the alpha tracking block is dropped (the constraint replaces it)
                     rm = self.max_reserve
-                    A = np.hstack([np.vstack(blocks), np.zeros((sum(b.shape[0] for b in blocks), ndof))])
-                    hard = 1e3 * max(sa, 1.0)
+                    cb, cr = blocks[1:], rhs[1:]
+                    A = np.hstack([np.vstack(cb), np.zeros((sum(b.shape[0] for b in cb), ndof))])
+                    hard = 1e4
                     A = np.vstack([A, hard * np.hstack([A_mom, np.diag(dw)]),
-                                   np.hstack([np.zeros((ndof, nm)), max(sb, 0.1) * np.eye(ndof) / rm])])
-                    bvec = np.concatenate(rhs + [hard * b_mom, np.zeros(ndof)])
+                                   np.hstack([np.zeros((ndof, nm)), np.sqrt(max(w.rho, 1e-6)) * np.eye(ndof) / rm])])
+                    bvec = np.concatenate(cr + [hard * b_mom, np.zeros(ndof)])
                     lo = np.concatenate([np.zeros(nm), np.full(ndof, -rm)])
                     hi = np.concatenate([np.ones(nm), np.full(ndof, rm)])
                 else:
@@ -250,8 +277,10 @@ class FrameSolver:
                 try:
                     sol = lsq_linear(A, bvec, bounds=(lo, hi), max_iter=500)
                     a_new = np.clip(sol.x[:nm], 0.0, 1.0)
+                    flog[i] = (sol.status, sol.nit, sol.cost, sol.optimality)
                 except Exception:
                     n_failed += 1
+                    flog[i] = (-9, 0, np.nan, np.nan)
                     a_new = a_prev.copy()
 
                 n_passes_used += 1
@@ -287,6 +316,7 @@ class FrameSolver:
             a_prev = a
             l_m_prev = st.l_m
 
+        series["_solver"] = flog          # "_" keys: diagnostics, not (nt, nm) muscle series
         return SolveResult(
             activations=acts, forces=forces, residual=residual,
             n_failed=n_failed,

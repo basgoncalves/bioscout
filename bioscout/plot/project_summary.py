@@ -70,8 +70,17 @@ def collect_project(project, log=None, only=None):
                 log(f"  [project summary] {subj}: skipped ({type(e).__name__}: {e})")
             continue
         tasks = session_tasks(ses)
+        _eng = {i["name"]: (i.get("engine") or "opensim") for i in d["iterations"]}
         for tr in d["trials"]:
             tr["task"] = task_of(tr["trial"]) or tr.get("task")        # one task name per kind across the project
+            # engine that ran this trial (2026-12-02): its timing.json if there is one, else the iteration's engine
+            tr["engine"] = _eng.get(tr.get("it"), "opensim")
+            try:
+                import json as _json
+                with open(os.path.join(ses, "3_iterations", str(tr.get("it")), str(tr["trial"]), "timing.json"), encoding="utf-8") as _f:
+                    tr["engine"] = str(_json.load(_f).get("engine") or tr["engine"])
+            except (OSError, ValueError, TypeError):
+                pass
         if not d["trials"] and not tasks:
             continue
         for i in d["iterations"]:
@@ -81,11 +90,16 @@ def collect_project(project, log=None, only=None):
         out["sessions"].append({"label": f"{subj}/{os.path.basename(ses)}", "path": ses,
                                 "href": os.path.relpath(os.path.join(ses, "summary.html"), project).replace(os.sep, "/"),
                                 "side": d["side"], "joint": joint, "tasks": tasks,
-                                "iterations": [{k: i.get(k) for k in ("name", "label", "color", "actuators")} for i in d["iterations"]],
+                                "iterations": [{k: i.get(k) for k in ("name", "label", "color", "engine", "actuators")} for i in d["iterations"]],
                                 "trials": d["trials"]})
         if log:
             log(f"  [project summary] {subj}: {len(d['trials'])} runs")
     out["meshz"] = meshes
+    try:                                                         # the "literature" overlay (plot/literature.py)
+        from bioscout.plot.literature import payload as _lit
+        out["literature"] = _lit()
+    except Exception:                                            # noqa: BLE001
+        out["literature"] = None
     return out
 
 

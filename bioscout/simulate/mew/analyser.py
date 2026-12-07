@@ -105,7 +105,7 @@ class Mew:
             emg_delay=0.045, emg_gains=None, titin=False,
             jcf_weight: Optional[float] = None, passive: bool = True,
             max_reserve: Optional[float] = None,
-            emg_weight: Optional[float] = None) -> MuscleForceResult:
+            emg_weight: Optional[float] = None, effort: str = "activation") -> MuscleForceResult:
         """Solve the trial at the highest supported tier (or a pinned one).
 
         Two independent smoothing controls, because they are genuinely different
@@ -162,6 +162,7 @@ class Mew:
             others.append(emg_df)
         times = common_time([f for f in others if f is not None], q, inp.time_range)
         q = resample(q, times)
+        q = _lowpass_inputs(q, 6.0, warnings)        # as SO (pyosim and OpenSim): coordinates at 6 Hz before geometry
 
         # -- geometry ------------------------------------------------------
         g = self.geometry()
@@ -169,7 +170,7 @@ class Mew:
         dofs = list(g.dofs)
         l_mt = g.mtu_lengths(q)                       # (nt, nm)
         R = g.moment_arms(q)                          # (nt, ndof, nm)
-        v_mt = derivative(l_mt, times)
+        v_mt = _mtu_speed(R, q, dofs, times, l_mt)    # -sum(moment arm x coordinate speed), as SO; not d(length)/dt
 
         params = self.parameters().subset(
             [m for m in muscles if m in self.parameters().names])
@@ -221,12 +222,12 @@ class Mew:
             a_prior = self.ml_prior.activations(q, muscles, times)
 
         # -- solve ---------------------------------------------------------
-        mtu = build_mtu(params, tendon=self.tendon)
+        mtu = build_mtu(params, tendon=self.tendon, stiffness=getattr(self, "tendon_stiffness", 1.0))
         dt = float(np.median(np.diff(times))) if len(times) > 1 else None
         bw = sub.mass * 9.80665 if getattr(sub, "mass", None) else None
         sol = FrameSolver(mtu, w, titin=titin_model, dofs=dofs,
                           body_weight=bw, passive=passive,
-                          max_reserve=max_reserve).solve(l_mt, v_mt, R, M,
+                          max_reserve=max_reserve, effort=effort).solve(l_mt, v_mt, R, M,
                                         a_emg=a_emg, emg_mask=emg_mask,
                                         a_prior=a_prior, dt=dt)
         if sol.n_failed:
@@ -296,6 +297,46 @@ class Mew:
                 f"model={os.path.basename(str(self.subject.model))} have=[{have}]>")
 
 
+def _lowpass_inputs(q, cutoff_hz, warnings):
+    """Zero-lag 4th-order Butterworth on every coordinate (OpenSim SO's / pyosim SO's 6 Hz). Unfiltered IK makes the
+    moment arms, lengths and above all the fibre velocities jump frame to frame -> spiky forces and JCF."""
+    try:
+        from scipy.signal import butter, filtfilt
+    except ImportError:
+        warnings.append("scipy missing: coordinates not low-pass filtered")
+        return q
+    t = q["time"].to_numpy(float)
+    if len(t) < 16:
+        return q
+    fs = 1.0 / float(np.median(np.diff(t)))
+    if cutoff_hz >= 0.5 * fs:
+        return q
+    b, a = butter(4, cutoff_hz / (0.5 * fs), btype="low")
+    out = q.copy()
+    for c in out.columns:
+        if c != "time":
+            out[c] = filtfilt(b, a, out[c].to_numpy(float), padlen=min(3 * max(len(a), len(b)), len(t) - 1))
+    return out
+
+
+def _mtu_speed(R, q, dofs, times, l_mt):
+    """Musculotendon speed as OpenSim/pyosim SO: -sum_d R_d * qdot_d, qdot from a quintic spline of the (filtered)
+    coordinates. Differentiating the length itself rings where a path jumps onto/off a wrap surface (a kink in the
+    length): one-frame fibre-velocity spikes of several l_opt/s -> force-velocity spikes in the forces."""
+    try:
+        from scipy.interpolate import make_interp_spline
+    except ImportError:
+        return derivative(l_mt, times)
+    miss = [d for d in dofs if d not in q.columns]
+    if miss or len(times) < 7:
+        return derivative(l_mt, times)
+    Q = np.column_stack([q[d].to_numpy(float) for d in dofs])
+    trans = np.array([d.endswith(("_tx", "_ty", "_tz")) for d in dofs])
+    Q = np.where(trans[None, :], Q, np.radians(Q))               # .mot: degrees for rotations
+    Qd = make_interp_spline(times, Q, k=5, axis=0).derivative()(times)
+    return -np.einsum("tdm,td->tm", R, Qd)
+
+
 def _apply_output_filter(res: MuscleForceResult, cutoff_hz: float) -> None:
     """Zero-lag low-pass every muscle-indexed output of a result, in place.
 
@@ -324,4 +365,5 @@ def _apply_output_filter(res: MuscleForceResult, cutoff_hz: float) -> None:
     res.forces = filtfilt(b, a, res.forces, axis=0)
     res.activations = np.clip(filtfilt(b, a, res.activations, axis=0), 0.0, 1.0)
     for k, v in res.series.items():
-        res.series[k] = filtfilt(b, a, v, axis=0)
+        if not k.startswith("_"):                  # "_solver": per-frame diagnostics, not a signal
+            res.series[k] = filtfilt(b, a, v, axis=0)

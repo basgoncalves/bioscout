@@ -37,7 +37,7 @@ STAGE_OUTPUTS = {
                                      "_MuscleAnalysis_Length.sto"),),
     "so": (os.path.join("muscle_forces", "so", "*force.sto"),),
     "cmc": (os.path.join("joint_contact_forces", "jra_cmc.sto"),),
-    "mew": (os.path.join("muscle_forces", "mew", "MuscleForces.sto"),),
+    "mew": (os.path.join("muscle_forces", "mew*", "MuscleForces.sto"),),   # mew or mew_<out-name> (2026-12-02: a named run was reported MISSING)
     "ceinms": (os.path.join("muscle_forces", "ceinms", "Execution_*", "MuscleForces.sto"),),
 }
 

@@ -135,11 +135,60 @@ def _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot=None, cuto
             mpull.setdefault(mu["name"], []).append((bidx[b], F, np.cross(X[i], F)))
     if nwrapped:
         log(f"[jra] {nwrapped} muscles follow their wrap objects")
-    return dict(model=model, t=t, n=n, bidx=bidx, TB=TB, Fm=Fm, Mm=Mm, mpull=mpull, ligaments=set(lforce))
+    return dict(model=model, t=t, n=n, bidx=bidx, TB=TB, Fm=Fm, Mm=Mm, mpull=mpull, ligaments=set(lforce),
+                Q=Q, C=C, Ig=Ig, mass=mass,
+                # reserves: CoordinateActuator columns of the forces file (<coordinate>_reserve) -> their force over time
+                reserve={c[:-len("_reserve")]: np.interp(t, tf, fd[:, k]) for k, c in enumerate(fc) if c.endswith("_reserve")})
 
 
-#: run_subsets tag whose set is computed with the model's Ligaments switched off (the ligament split)
+def _forward_setup(st, log=print):
+    """For run_subsets(dynamics="forward"): what turns a pull that is switched OFF into the change of
+    every body's acceleration. With a force removed OpenSim's JointReaction lets the model accelerate
+    as the remaining forces dictate (qdd = M^-1 tau), so removing the pull of muscle m changes the
+    accelerations by -M^-1 tau_m. Stored per pull: tau_m over the free coordinates, from the SAME
+    forces on the same bodies as the reaction itself uses (st["mpull"])."""
+    if "fwd" in st:
+        return st["fwd"]
+    from .iaa import _State
+    s = _State(st["model"], st["t"], st["Q"], log=lambda *a, **k: None)
+    C = st["C"]
+    tau = {}
+    for name, parts in st["mpull"].items():
+        tm = np.zeros((st["n"], len(s.free)))
+        for b, F, M in parts:                                   # F on body b, M = its moment about the ground origin
+            tm += np.einsum("nki,ni->nk", s.Jv[:, :, b], F) + np.einsum("nki,ni->nk", s.Jw[:, :, b], M - np.cross(C[:, b], F))
+        tau[name] = tm
+    # a reserve is a generalised force on its own coordinate (no reaction of its own, only the motion it causes)
+    tres = np.zeros((st["n"], len(s.free)))
+    for c, F in st.get("reserve", {}).items():
+        if c in s.free:
+            tres[:, s.free.index(c)] += F
+    st["fwd"] = dict(Minv=np.linalg.inv(s.M), Jv=s.Jv, Jw=s.Jw, tau=tau, tau_reserve=tres)
+    log(f"[jra] forward accelerations per muscle set: {len(s.free)} free coordinates")
+    return st["fwd"]
+
+
+def _forward_shift(st, Fm, Mm, off, log=print, reserves_off=False):
+    """Add to the body wrenches the inertial change of switching the pulls in `off` (and, reserves_off,
+    the reserve actuators) off (see _forward_setup)."""
+    off = [m for m in off if m in st["mpull"]]
+    if not off and not reserves_off:
+        return Fm, Mm
+    fw = _forward_setup(st, log)
+    tau_off = sum(fw["tau"][m] for m in off) if off else 0.0
+    if reserves_off:
+        tau_off = tau_off + fw["tau_reserve"]
+    dq = -np.einsum("nkl,nl->nk", fw["Minv"], tau_off)                          # change of the free accelerations
+    dF = st["mass"][None, :, None] * np.einsum("nkbi,nk->nbi", fw["Jv"], dq)
+    dM = np.einsum("nbij,nbj->nbi", st["Ig"], np.einsum("nkbi,nk->nbi", fw["Jw"], dq)) + np.cross(st["C"], dF)
+    return Fm + dF, Mm + dM
+
+
+#: run_subsets tags: a tag containing NO_LIGAMENTS is computed with the model's Ligaments switched off (the
+#: ligament split), one containing NO_RESERVES with the reserve actuators off (the reserve split; they only
+#: matter with dynamics="forward": a coordinate actuator has no reaction of its own)
 NO_LIGAMENTS = "__no_ligaments__"
+NO_RESERVES = "__no_reserves__"
 
 
 def _with_muscles(st, keep, ligaments=True):
@@ -198,16 +247,30 @@ def run(model_path, coords_mot, forces_sto, loads_xml, out_sto, loads_mot=None, 
     return st["t"], cols
 
 
-def run_subsets(model_path, coords_mot, forces_sto, loads_xml, subsets, loads_mot=None, cutoff=6.0, log=print, wrapping=True):
+def run_subsets(model_path, coords_mot, forces_sto, loads_xml, subsets, loads_mot=None, cutoff=6.0, log=print, wrapping=True,
+                dynamics="measured"):
     """The joint reaction loads with only some muscles pulling, for many muscle sets at once:
     {tag: set of muscle names} -> {tag: (cols, data)}, each exactly what run() would write with
     the other muscles' forces set to zero. The loads are linear in the muscle forces, so the
-    kinematics, inertia and external loads are computed once and each set only adds its muscles."""
+    kinematics, inertia and external loads are computed once and each set only adds its muscles.
+
+    dynamics (2026-12-02): what the body accelerations are in a run with muscles switched off.
+      "measured"  the measured motion, whatever pulls: a muscle only counts where its own force crosses
+                  the joint (soleus: ankle only), the rest is non-muscle.
+      "forward"   what the remaining forces produce (qdd = M^-1 tau), as OpenSim's JointReaction does
+                  when it is run on a forces file with muscles zeroed: a muscle also counts for the
+                  accelerations it causes in the whole body (soleus at the knee and hip). The run with
+                  every muscle on is the same either way."""
     st = _prepare(model_path, coords_mot, forces_sto, loads_xml, loads_mot, cutoff, log, wrapping)
+    ligs = st.get("ligaments", set())
     out = {}
     for tag, keep in subsets.items():
-        lig = not str(tag).startswith(NO_LIGAMENTS)
-        cols, data, _ = _joint_table(st, *_with_muscles(st, set(keep), ligaments=lig))
+        lig = NO_LIGAMENTS not in str(tag)
+        Fm, Mm = _with_muscles(st, set(keep), ligaments=lig)
+        if dynamics == "forward":
+            off = [m for m in st["mpull"] if (m in ligs and not lig) or (m not in ligs and m not in keep)]
+            Fm, Mm = _forward_shift(st, Fm, Mm, off, log, reserves_off=NO_RESERVES in str(tag))
+        cols, data, _ = _joint_table(st, Fm, Mm)
         out[tag] = (cols, data)
     log(f"[jra] {len(out)} muscle sets from one pass")
     return out
@@ -232,6 +295,26 @@ def _group(name, side):
     return "Other muscles"
 
 
+#: a muscle of "Other muscles" that reaches this % of the joint's |F| is written as its own column
+#: (<joint>|<muscle>, side suffix stripped) instead of being added to Other_muscles; 0 = never (2026-12-03)
+SPLIT_PCT = 2.0
+
+
+def _split_other(other, fmag, pct=None):
+    """{muscle: N along |F|} of the ungrouped muscles -> ({muscle: N} kept apart, N of the rest summed).
+    Share = |contribution| / |F| at any instant where |F| is at least 10 % of its peak."""
+    pct = SPLIT_PCT if pct is None else float(pct)
+    fmag = np.asarray(fmag, float)
+    ok = fmag >= 0.10 * max(float(fmag.max()), 1e-9)
+    own, rest = {}, np.zeros(len(fmag))
+    for m, v in other.items():
+        if pct > 0 and ok.any() and 100.0 * float(np.max(np.abs(v[ok]) / fmag[ok])) >= pct:
+            own[m] = v
+        else:
+            rest = rest + v
+    return own, rest
+
+
 def _contributions(model, bidx, Fs, mforce, t, path, log):
     """Each muscle group's share of the hip / knee / ankle contact force: its force on the
     joint's distal subtree, projected on the total joint force (so the shares sum to |F|);
@@ -252,13 +335,23 @@ def _contributions(model, bidx, Fs, mforce, t, path, log):
                 continue
             S = subtree(b); F = Fs[:, bidx[b]]
             u = F / np.maximum(np.linalg.norm(F, axis=1, keepdims=True), 1e-9)
-            share = {}
+            share, other = {}, {}
             for mname, pts in mforce.items():
                 v = sum((f for k, f in pts if k in S), np.zeros_like(F))
                 if not np.any(v):
                     continue
                 g = _group(mname, sd)
-                share[g] = share.get(g, 0) + (-(v * u).sum(1))          # the joint pushes against the muscle's pull
+                c = -(v * u).sum(1)                                     # the joint pushes against the muscle's pull
+                if g == "Other muscles":                                # kept per muscle until the 2 % rule below
+                    k = mname[:-2] if mname.endswith(("_r", "_l")) else mname
+                    other[k] = other.get(k, 0) + c
+                else:
+                    share[g] = share.get(g, 0) + c
+            if other:
+                own, rest = _split_other(other, np.linalg.norm(F, axis=1))
+                share.update(own)
+                if np.any(rest):
+                    share["Other muscles"] = rest
             share["Intersegmental"] = np.linalg.norm(F, axis=1) - sum(share.values(), np.zeros(len(t)))
             for g, v in share.items():
                 cols.append(f"{jn}_{sd}|{g.replace(' ', '_')}"); data.append(v)

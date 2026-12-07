@@ -1,4 +1,4 @@
-# bioscout hand-off (2026-12-01)
+# bioscout hand-off (2026-12-03)
 
 Where the work stopped and what still needs fixing. Version **3.3.3** (`bioscout/__init__.py`; `setup.py` reads it
 from there, `README.md` lines 7 and 116 carry it too -- update all on every bump).
@@ -9,7 +9,110 @@ Rules that apply to every session: `CLAUDE.md` (never mix OpenSim and pyosim ins
 is mirrored in bioscout_web `py/pyosim` via `tools/sync_pyosim.py`). Bas commits and pushes himself (author Bas, no
 co-author line). New features are tested first on `example_data/orthoload/simulations/H1_orthoload/11_05_06`.
 
-## 1. State of the repo
+## 0. Sessions 2026-12-02 / 2026-12-03 (uncommitted) -- newest first
+
+Charite project state (iterations, counts per session, what is still to run) is in
+`C:/Users/Basilio/ucloud/Charite_Data/handoff.md`; this section is the code side.
+
+### 0.1 Fixed / added
+- **mew `<tendon>` setting (2026-12-03).** `setup_mew.xml` takes `<tendon>rigid|compliant</tendon>` (default rigid;
+  `elastic` / `stiff` accepted). compliant = `ElasticTendonMTU` (Thelen 2003 tendon, fibre length from the
+  fibre-tendon force equilibrium per frame, 4 passes). Read in `simulate/mew/setup_xml.py`, passed by
+  `pipeline.analyse_trial(tendon=...)`, written to each run's `setup_mew.xml` and `out.log`; a sensitivity axis
+  (`sensitivity.py` `PARAMS`; compliant runs get the folder suffix `_tc`, rigid names unchanged);
+  `session/iteration.py` passes it into the `--sensitivity` baseline. mew is not part of `py/pyosim`: no
+  bioscout_web mirror needed.
+- **Tendon sensitivity run** (H2R_mew `gpk_v4_016` Gehen_01, 32 runs, `example_data/charite/run_mew_tendon_sensitivity.py`
+  + `setupFiles/setup_mew_sensitivity_tendon.xml`, results in `.../muscle_forces/mew/sensitivity/`):
+
+  | setup (alpha 100, beta 1, effort force, passive true) | hip peak BW | RMSE vs in vivo BW | r2 | mean total muscle force BW | peak residual N m |
+  |---|---|---|---|---|---|
+  | zeta 6, rigid (= `setup_mew_jcf6.xml`) | 2.87 | 0.23 | 0.82 | 8.42 | 39 |
+  | zeta 6, compliant | 2.89 | 0.24 | 0.80 | 5.00 | 74 |
+  | zeta 6, rigid, passive false | 2.86 | 0.30 | 0.69 | 3.75 | 73 |
+  | zeta 0, rigid | 4.65 | 0.96 | -2.1 | 11.46 | 2 |
+  | zeta 0, compliant | 4.85 | 1.00 | -2.4 | 8.21 | 7 |
+
+  Compliant shortens the fibres ~15 % (soleus mid-stance 60 -> 52 mm, gasmed 71 -> 59, recfem at window end
+  90 -> 78) and removes ~40 % of the total muscle force at zeta 6, so the passive force does come down. The hip
+  contact force and its fit to in vivo hardly change (zeta decides those), and the peak unmatched moment doubles
+  (39 -> 74 N m, as with passive false). Not checked yet: per-muscle passive force (the sweep does not keep
+  `MuscleForcesPassive.sto`), the end-of-window overshoot, other participants (K2L, K4R, K7L).
+- **`sensitivity_best_vs_so.png`** (2026-12-03, `mew/sensitivity.py` `_best_vs_so`): the trial's SO next to the best mew
+  run (lowest in-vivo RMSE), contact force + stacked group contributions. H2R Gehen_01: SO 5.28 BW peak / RMSE 1.37,
+  best mew (gamma 30, zeta 6) 2.92 / 0.18. SO stack = OpenSim `contributions/so.sto`, mew stack = the sweep's pyosim JRA;
+  "Intersegmental" differs between the two files (~0.3 vs ~0.75 BW): definitions not compared yet.
+- **JCF stack figure splits "Other muscles"** (2026-12-03, `core/jcf_contributions.plot_contribution_stack`): a source in
+  "Other muscles" that reaches `muscle_style.split_pct` % of a joint's |JCF| (instants below 10 % of the peak not counted)
+  gets its own band and colour. Default `SPLIT_PCT` 5 -> 2 (`plot/muscle_style.py`; override in project.yaml /
+  session.yaml `muscle_style: {split_pct: N}`, 0 = never). Checked on H2R_mew `contributions/so.sto` in the assistant's
+  sandbox. Same rule in `pyosim/jra._contributions` (`SPLIT_PCT` = 2, `_split_other`): a muscle of "Other muscles" reaching 2 %
+  is written as its own `<joint>|<muscle>` column, so mew / pyosim contribution files, `sensitivity_best_vs_so.png` and the
+  pages get it (pages draw unknown names grey). **Never run on real data**; needs `tools/sync_pyosim.py`; old contribution
+  files keep the single Other_muscles column until rerun. The pyosim value is a constant, not read from `muscle_style`.
+- **Project / session page, Lines "per method"** (2026-12-03, `sessionhtml.js` `contribPanels`, `sessionskin_v2.js`): Muscle
+  contributions = one panel per method for the iteration picked next to Lines; "per participant" = one panel of that
+  iteration; the Highlight row of the sticky header is hidden in both. Syntax-checked with node only, not seen in a browser.
+- **Groups (SPM) on the pages** (2026-12-03, `sessionhtml.js`): last option of Lines, no Highlight row; grouping by
+  participant (trial on a session page) / iteration / method / task (`st.gby`, `st.grpBy`, `GDIM`, `groupPickers`); Groups row =
+  by-picker, 3 names (wider), alpha, Bonferroni, legend; the item pickers are a second row. A group's curves stay one per
+  participant. **Open: iteration / method / task groups hold the same participants, but the test is still the two-sample
+  `spmTtest2`; a paired SPM test is the right one there.** Task grouping on the project page needs "compare tasks".
+  Syntax-checked with node only.
+- **mew** (2026-12-02): `setup_mew.xml` (cost function as a file, one mew per iteration, `mew: {setup: ...}` in
+  session.yaml), `sensitivity.py` (`--sensitivity`), `out.log`; mew's JRA engine follows the iteration's engine.
+- **`session/iteration.py`**: pyosim CEINMS honours `ceinms.emg_quality_drop` (judged on the calibration trial; refuses
+  with no csv / no channel left); CEINMS.exe route judges quality on the calibration trials.
+- **`model/scale/pyosim_scale.py`**: a missing marker pair falls back to the other side's pair, with a warning.
+- **`session/config.py`**: `engine` is written first in each iteration.
+- **Pages**: `plot/project_summary.py` (engine per run and per iteration); `plot/session_reduce.py` +
+  `summary_web/summaryhtml.js` knee_adduction muscle moments (`MOMENT_DOFS`); `session_summary.py` cache v5,
+  `session_summary_v2.py` `CACHE_V` 3; `summary_web/sessionhtml.js` (engine column, per-participant in vivo, Lines
+  "per method", one iteration dropdown, knee adduction moment panel, muscle picker).
+- **New, untracked**: `simulate/so_sensitivity.py`, `plot/literature.py`, `devtools/contrib_engines.py`,
+  `devtools/redo_contributions.py`, `tests/emg_classifyer/`, GPK `dev/make_model_summary.py`, `dev/v4_021_jcf_tests/`,
+  `validation/GPK_v4_020c/`, the `_k3` 019 models.
+- **MRS removed for real (2026-12-03)**: `simulate/mrs/` and `docs/guide/mrs.md` moved to `_to_delete/`; its lines
+  taken out of `setup.py`, `MANIFEST.in`, `docs/index.md`, `docs/README.md`. Nothing imported it (3.1 item 6 done).
+
+### 0.2 New problems / open
+1. **mew passive force**: the compliant tendon lowers it but does not improve the JCF fit and raises the unmatched
+   moment. Next: write `MuscleForcesPassive.sto` in the sweep (`sensitivity.KEEP`) and look at soleus / recfem /
+   psoas; try compliant on K2L, K4R, K7L Gehen (end-of-window overshoot); if passive stays high, the cause is the
+   generic tendon slack length (see the benchmark note in `mtu.build_mtu`), i.e. calibrate `l_ts`, not the tendon model.
+2. **Sensitivity breaks the engine rule**: `sensitivity._one` calls `analyse_trial` without `jra_engine`, so the
+   sweep's JRA is pyosim even in an OpenSim iteration (`gpk_v4_016`). Fine for ranking settings, not for values.
+3. **CEINMS runs from an untracked copy of the binaries**: `utils/__init__.py` line 200 sets `CEINMS_DIR` =
+   `bioscout/utils/ceinms/bin` (331 MB, untracked, identical to the tracked `simulate/ceinms/bin`), and
+   `simulate/ceinms/commands.py` uses `utils.CEINMS_EXE`. A fresh clone or a pip install has no exe there. Fix: point
+   `utils.CEINMS_*` at `simulate.ceinms.BIN_DIR`, then move `utils/ceinms/` to `_to_delete/` (not while CEINMS runs).
+4. **mew at the end of the gait window** above SO and in vivo (K2L 679 N vs 179, K4R 900 vs 247, K7L 4343 vs 479);
+   partly passive force, partly bad trials with large reserves (K7L, H3L Gehen_01, H4L Gehen_02, K9L Gehen_03, H10R).
+5. CEINMS pyosim on K4R: reserves of 650-900 N along the JCF at every joint; check before trusting.
+6. pyosim vs OpenSim JCF contribution totals differ ~4 % on GPK (H2R); pyosim not validated on GPK.
+7. `bioscout/utils/log.txt` is 91 MB and written by every run (`utils/shared.py` line 86, no rotation).
+8. `tests/test_cli.py` still has the MRS cases and the 6 old failures; not run since the MRS removal.
+9. Not done: `tools/sync_pyosim.py` (bioscout_web `py/pyosim`), README / version notes for 12-02/03, commits.
+10. The assistant's shell on Bas's machine cannot run bioscout (no scipy, VM disk full): everything of 12-03 was
+    compile-checked only, then run by Bas.
+
+### 0.3 Repo clean-up 2026-12-03 -> `_to_delete/2026-12-03_cleanup/` (571 MB, git-ignored, same relative paths)
+- Moved: `_dbg/`, `_stage/`, `dist/` (3.2.0 build), root `logs/` (old app logs + 4 result bundles, 359 MB),
+  root `__pycache__/`, `.pytest_cache/`, root `opensim.log`, `cleanup.sh` (out of date), `bioscout/logs/app_2026{08,09,10}*`
+  (187 logs), `bioscout/tests/_results/`, `bioscout/tests/emg_classifyer.zip` (copy of the folder),
+  `example_data/orthoload/_to_delete/`, `example_data/charite/opensim.log`, `bioscout/simulate/mrs/`, `docs/guide/mrs.md`.
+- Left in place, Bas to decide:
+  - `bioscout/utils/ceinms/` (331 MB duplicate, see 0.2 item 3)
+  - `deploy/hosted_engine/space/` (80 MB, the Hugging Face Space clone; holds 19 `*.bak_*` files from August-September)
+  - `docs/site/`, `docs/_autosummary/` (70 MB built docs, untracked)
+  - `example_data/_bench/` (285 MB, benchmark runs of 2026-09-11)
+  - GPK `dev/edit_model.ipynb.bak_019f_k3`, `.bak_rm019`, `.bak_variants`, `v4_019_add_hip_ligaments/_backup_model_edit/`
+  - tracked and unreferenced: `update_pip.py`, `pypi_deprecation_stub/`, `video_batch_settings_example.json`,
+    `bioscout/scale_interactive.py` (only the old `__main__.py` uses it), `bioscout/hand-off-febio.md`
+  - `session.yaml.bak_*` files in `example_data` (2026-12-01/02)
+  - older `_to_delete/` content (2026-11-06 clean-up, `_bs_*.zip` / `.tgz`)
+
+## 1. State of the repo (as of 2026-12-01; newer: section 0)
 
 - **Committed:** `d654fe3` "bioscout 3.3.3" (CLI `FORWARDS` table, `model check` / `model validate` forward their
   tail, `model/cli.py` -> `model/check_geometry.py`, MRS removed, uncrossed-coordinate reserves, session summary
@@ -34,7 +137,7 @@ co-author line). New features are tested first on `example_data/orthoload/simula
 - **Results on disk that are stale:** every iteration's Gehen_01 except `catelli_v4` (IK/ID/MA) and
   `catelli_v4_pyosim` (IK/ID) is still from the old window 6.09-7.766 s, both legs. `catelli_v4` SO/JRA too.
 - **bioscout_web:** `src/summaryhtml.js` (marker-name groups) changed; `py/pyosim` changed by the other session.
-- **Scratch to clear:** `_dbg/`, `_stage/` at the repo root.
+- Scratch `_dbg/`, `_stage/`: moved to `_to_delete/` on 2026-12-03 (section 0.3).
 - `bioscout/models/generic/FBM_DeepHipMuscles/geom/` (3.7 MB meshes) is not ignored (only `Geometry/` is).
 - Conda environment with OpenSim: **`msk311`**. The system Python has `bioscout` but no `opensim`.
 
@@ -169,7 +272,7 @@ below was only checked by parsing the files and by a stubbed run of the planning
 5. **16 hand-written forwards** in `route()` (`cli.py` 1245-1324), each paired with a stub
    `add_parser(..., add_help=False)`. Replace with one table `{("plot", "jcf"): "bioscout.plot.jcf:main", ...}`
    that also generates the help entries.
-6. **MRS still wired** (MATLAB solver, replaced by Moco): `cli.py` line 70 alias, 310-315, 1270-1273;
+6. **MRS still wired** -- DONE 2026-12-03 (section 0.1); what follows is the old note. (MATLAB solver, replaced by Moco): `cli.py` line 70 alias, 310-315, 1270-1273;
    `simulate/mrs/`; `core/analysis.py` `run_mrs`, layout paths; `settings.py` `enable_mrs`, `mrs_dir`,
    `matlab_exe`; `tests/test_cli.py`; `docs/MRS.md`. Bas runs the `git rm`.
 7. Other sub-module CLIs (`model/edit/cli.py` 480 lines, `model/moment_arms/cli.py` 429, `model/tps/cli.py`,
@@ -282,3 +385,19 @@ cd "C:/OpenSim 4.4/Resources/Models/Leg39" && bioscout simulate run-tool leg39_s
 - Charite_Data: `code/charite_tools/grf_split.py` (GRF per foot, walking windows = instrumented stance) applied to all 16 sessions;
   `setup_scale*_noC7.xml` for sessions without C7. 4 lernagopal_pyosim runs (H2R H3L H6R H8L) need `--replace` after the split.
 - Another session works on `plot/session_summary_v2.py` (+ sessionskin_v2.js) in parallel; it imports session_summary / sessionhtml.js.
+
+## 5. Restructure of the package (TODO, after the sensitivity cases are closed; Bas, 2026-12-03)
+The top level of `bioscout/` has become hard to read. Notes for the plan (nothing moved yet):
+- Code vs data: `models/` (167 MB, generic model files) vs `model/` (code: scaling, inspect, mri2msk); `utils/`
+  432 MB and `simulate/` 334 MB hold binaries/data next to code; `setup_files/`, `templates/`, `config/` are all
+  bundled data; `logs/` and `results/` should not be in the package at all (results/ is also code: check).
+- Settings: `settings.py` (614 lines, project/session defaults), `settings.yaml` + `user_settings.py` (this
+  computer's bioscout settings), `project_config.py` (project.yaml) -- one `config/` home for all of them.
+- Small top-level helpers: `setupfile.py` (bioscout YAML setups), `xmlroot.py` (<BioScout Version>) -> with the
+  io/setup helpers.
+- Analysis: `sensitivity/`, `stats/`, `results/` -> one analysis package.
+- Entry points: `cli.py`, `__main__.py`, `pipeline.py`, `scale_interactive.py` -- check what is still used.
+- `hand-off.md`, `hand-off-febio.md` -> docs/ outside the package.
+- Duplicated helpers to merge into one io module (counts outside tests): .sto/.mot readers 22, writers 12,
+  `_num` 10, `_log` 5, low-pass 3, in vivo reader 3, session.yaml loads 7.
+- Rule from Bas: no new tiny top-level modules (pkgpaths.py was refused and removed); propose the layout first.

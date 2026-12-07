@@ -30,7 +30,6 @@ then superseded, never rewritten. Filenames carry the date of the event, so
 | [jcf-contributions.md](guide/jcf-contributions.md) | muscle contributions to the joint contact force (`run_jra_contributions`) |
 | [jcf-direction.md](guide/jcf-direction.md) | `bioscout plot jcf` — the JCF direction/magnitude polar plot |
 | [model-ma-check.md](guide/model-ma-check.md) | `mi_check` — moment-arm discontinuity check straight from a model |
-| [mrs.md](guide/mrs.md) | `bioscout simulate mrs` — the KU Leuven Muscle Redundancy Solver wrapper |
 | [releasing.md](guide/releasing.md) | building and uploading the package to PyPI |
 
 ## history/
