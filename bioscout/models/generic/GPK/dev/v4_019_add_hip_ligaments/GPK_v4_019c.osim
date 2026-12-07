@@ -16932,7 +16932,7 @@
 					
 					<resting_length>0.052760783045403617</resting_length>
 					
-					<pcsa_force>584.062</pcsa_force>
+					<pcsa_force>194.68733333333333</pcsa_force>
 					
 					<SimmSpline name="force_length_curve">
 						<x> 1 1.02 1.04 1.06 1.08 1.1 1.2</x>
@@ -16969,7 +16969,7 @@
 					
 					<resting_length>0.052760783045399974</resting_length>
 					
-					<pcsa_force>584.062</pcsa_force>
+					<pcsa_force>194.68733333333333</pcsa_force>
 					
 					<SimmSpline name="force_length_curve">
 						<x> 1 1.02 1.04 1.06 1.08 1.1 1.2</x>

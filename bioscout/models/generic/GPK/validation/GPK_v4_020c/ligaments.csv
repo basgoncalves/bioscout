@@ -1,0 +1,5 @@
+ligament,resting_length_mm,pcsa_force_N,stiffness_N_per_mm,lit_stiffness_mean,lit_stiffness_sd,stiffness_ratio,peak_force_rom_N,taut_in_gait_range
+iliofem_sup_r,69.7,681.7,-8.0,97.8,67.5,-0.08,874.2,True
+iliofem_inf_r,104.8,1055.8,-8.2,100.7,54.0,-0.08,1315.6,True
+ischiofem_r,52.8,194.7,-3.0,36.9,24.4,-0.08,860.7,True
+lig_teres_r,11.3,96.8,-7.0,86.0,25.0,-0.08,649.9,False

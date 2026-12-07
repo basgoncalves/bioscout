@@ -1,0 +1,19 @@
+quantity,muscle,x_dof,side,study,rmse,pct_within_sd
+fascicle_length,gastrocnemius_lateralis,ankle_angle,_r,Maganaris_1998 [passive_knee90],0.85,nan
+fascicle_length,gastrocnemius_lateralis,ankle_angle,_l,Maganaris_1998 [passive_knee90],0.85,nan
+fascicle_length,gastrocnemius_medialis,ankle_angle,_r,Maganaris_1998 [passive_knee90],0.91,0
+fascicle_length,gastrocnemius_medialis,ankle_angle,_l,Maganaris_1998 [passive_knee90],0.91,0
+fascicle_length,soleus,ankle_angle,_r,Kawakami_1998 [passive],1.02,50
+fascicle_length,soleus,ankle_angle,_r,Maganaris_1998 [passive],1.04,50
+fascicle_length,soleus,ankle_angle,_l,Kawakami_1998 [passive],1.02,50
+fascicle_length,soleus,ankle_angle,_l,Maganaris_1998 [passive],1.04,50
+fascicle_length,biceps_femoris_lh,knee_angle,_r,Chleboun_2001 [passive],2.56,67
+fascicle_length,biceps_femoris_lh,knee_angle,_l,Chleboun_2001 [passive],2.56,67
+pennation,gastrocnemius_lateralis,ankle_angle,_r,Maganaris_1998 [passive_knee90],0.49,100
+pennation,gastrocnemius_lateralis,ankle_angle,_l,Maganaris_1998 [passive_knee90],0.49,100
+pennation,gastrocnemius_medialis,ankle_angle,_r,Maganaris_1998 [passive_knee90],10.56,0
+pennation,gastrocnemius_medialis,ankle_angle,_l,Maganaris_1998 [passive_knee90],10.56,0
+pennation,soleus,ankle_angle,_r,Maganaris_1998 [passive],3.77,50
+pennation,soleus,ankle_angle,_l,Maganaris_1998 [passive],3.77,50
+pennation,biceps_femoris_lh,knee_angle,_r,Chleboun_2001 [passive],6.23,33
+pennation,biceps_femoris_lh,knee_angle,_l,Chleboun_2001 [passive],6.23,33

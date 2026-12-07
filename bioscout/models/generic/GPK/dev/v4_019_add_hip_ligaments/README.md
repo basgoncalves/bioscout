@@ -14,7 +14,7 @@ All models are **GPK_v4_018 + hip ligaments**, built with `dev/edit_model.ipynb`
 | GPK_v4_019c | **ischiofemoral** on GPK_v4_018 (posterior) | ischiofem |
 | GPK_v4_019d | 019a + iliofemoral superior band | teres, iliofem_sup |
 | GPK_v4_019e | 019d + ischiofemoral | teres, iliofem_sup, ischiofem |
-| GPK_v4_019f | 019e + iliofemoral inferior (medial) band | teres, iliofem_sup, iliofem_inf, ischiofem |
+| GPK_v4_019f_k3 (was GPK_v4_019f) | 019e + iliofemoral inferior (medial) band | teres, iliofem_sup, iliofem_inf, ischiofem |
 
 `GPK_v4_019b_manual_teres.osim`: the teres placed by hand in OpenSim Creator (2026-11-26). Reference only; not part of the series.
 
@@ -35,17 +35,19 @@ All are OpenSim `Ligament` elements (force–strain curve with a toe region to ~
 
 ## Stiffness sweep (GPK_v4_019f_k*)
 
-GPK_v4_019f (teres + iliofem_sup + iliofem_inf + ischiofem) with every ligament's PCSA scaled to a multiple of the literature stiffness; geometry and resting lengths identical. GPK_v4_019f itself is the 3× model.
+GPK_v4_019f (teres + iliofem_sup + iliofem_inf + ischiofem) with every ligament's PCSA scaled to a multiple of the literature stiffness; geometry and resting lengths identical. GPK_v4_019f_k3 (called GPK_v4_019f until 2026-12-02) is the 3× model.
 
 | Model | Stiffness | PCSA iliofem_sup / iliofem_inf / ischiofem / teres (generic) |
 |---|---|---|
 | GPK_v4_019f_k0p5 | 0.5× | 341 / 528 / 97 / 48 N |
 | GPK_v4_019f_k1 | 1× | 682 / 1056 / 195 / 97 N |
 | GPK_v4_019f_k2 | 2× | 1363 / 2112 / 389 / 194 N |
-| GPK_v4_019f | 3× | 2045 / 3168 / 584 / 290 N |
+| GPK_v4_019f_k3 | 3× | 2045 / 3168 / 584 / 290 N |
 | GPK_v4_019f_k5 | 5× | 3408 / 5279 / 973 / 484 N |
 
 H2R scaled versions: `gpk_v4_019f_k<x>_scaled.osim`; iterations `gpk_v4_019f_k0p5` … `gpk_v4_019f_k5`.
+
+**Name of the 3× model (2026-12-02):** `GPK_v4_019f.osim` was renamed `GPK_v4_019f_k3.osim` (model name inside the file too), its iteration `gpk_v4_019f_k3` and its scaled models `gpk_v4_019f_k3_scaled.osim`, so every point of the sweep carries its stiffness in its name.
 
 **GPK_v4_019f_k1_adductors_mvc_0**: GPK_v4_019f_k1 with the adductors (addbrev, addlong, addmagDist/Isch/Mid/Prox, grac; both sides) at `max_isometric_force` 0, so the solver cannot use them (tests adductor co-contraction). Pectineus unchanged.
 
@@ -68,3 +70,11 @@ Muscles and all wrap surfaces are hidden (`Appearance/visible = false`), so Open
 - **Teres resting length too short (11.3 mm):** before the 3× change its force reached 1100–1340 N over the hip's range of motion (019a), above the 882 N failure load in [2]; it is now set to 3× [2]'s stiffness, so its force will be higher still. It also resists internal rather than external rotation.
 - **Ischiofemoral engage pose:** resting length taken at −5° flexion, so it's taut in flexion and does nothing in walking. It needs its own engage pose (internal rotation / extension).
 - **After this:** GPK_v4_020 (smoothed patella kinematics, `../v4_020/README.md`).
+
+## 2026-12-02: 019a–f are now 1× stiffness; no-wrap test model
+
+- `GPK_v4_019a … 019f.osim` now carry **1×** the measured stiffness (PCSA = previous value / 3; geometry and resting lengths unchanged). Everything above that says 3× describes the former files, kept as `GPK_v4_019a_k3 … 019f_k3.osim` (their figures: `*_k3_ligament_*.png`).
+- `GPK_v4_019f.osim` (1×) has the same ligament values as `GPK_v4_019f_k1.osim`.
+- `GPK_v4_019f_no_wrap.osim`: 019f (1×) with the `RF_at_femhead` wrap removed from the four iliofemoral ligaments, to test the wrap's effect. At −5° hip flexion only `iliofem_inf` touches the wrap (wrapped 104.8 mm, straight 98.0 mm); its resting length is reset to the straight length at −5° (same engage rule) and its PCSA to 986.8 N so its stiffness stays 1×. `iliofem_sup` does not touch the wrap at −5°, so its values are unchanged.
+- `dev/edit_model.ipynb`: `STIFFNESS_FACTOR = 1.0`.
+- Results and scaled models made before this date from `GPK_v4_019a–e.osim` are 3×: rescale and rerun before comparing.

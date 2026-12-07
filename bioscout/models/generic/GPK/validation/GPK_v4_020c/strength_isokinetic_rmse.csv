@@ -1,0 +1,21 @@
+joint_action,side,rmse_nm,pct_within_sd
+Ankle dorsiflexion,_r,26.4,40
+Ankle dorsiflexion,_l,26.4,40
+Ankle plantarflexion,_r,179.0,0
+Ankle plantarflexion,_l,179.0,0
+Hip abduction,_r,51.8,0
+Hip abduction,_l,51.6,0
+Hip adduction,_r,83.6,0
+Hip adduction,_l,83.6,0
+Hip extension,_r,148.2,20
+Hip extension,_l,158.6,10
+Hip external rotation,_r,61.3,0
+Hip external rotation,_l,63.5,0
+Hip flexion,_r,52.6,0
+Hip flexion,_l,52.6,0
+Hip internal rotation,_r,26.5,0
+Hip internal rotation,_l,26.4,0
+Knee extension,_r,115.0,0
+Knee extension,_l,115.0,0
+Knee flexion,_r,65.1,0
+Knee flexion,_l,65.1,0

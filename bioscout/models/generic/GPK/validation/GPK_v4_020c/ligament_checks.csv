@@ -1,0 +1,11 @@
+ligament,check,result,detail
+iliofem_sup_r,stiffness within literature mean +/- SD,warn,-8.0 N/mm vs 97.8 +/- 67.5 [1]
+iliofem_sup_r,becomes taut within the walking range,pass,"flexion -20..40, adduction -10..10, rotation -15..15 deg, one at a time"
+iliofem_inf_r,stiffness within literature mean +/- SD,warn,-8.2 N/mm vs 100.7 +/- 54.0 [1]
+iliofem_inf_r,becomes taut within the walking range,pass,"flexion -20..40, adduction -10..10, rotation -15..15 deg, one at a time"
+ischiofem_r,stiffness within literature mean +/- SD,warn,-3.0 N/mm vs 36.9 +/- 24.4 [1]
+ischiofem_r,becomes taut within the walking range,pass,"flexion -20..40, adduction -10..10, rotation -15..15 deg, one at a time"
+lig_teres_r,stiffness within literature mean +/- SD,warn,-7.0 N/mm vs 86.0 +/- 25.0 [2]
+lig_teres_r,becomes taut within the walking range,warn,"flexion -20..40, adduction -10..10, rotation -15..15 deg, one at a time"
+lig_teres_r,peak force over the ROM below failure load,pass,650 N vs 882 N [2]
+all,total hip-flexion moment in the late-stance passive band,pass,|M| 4.4..27.1 N m at -20..-10 deg vs 15-20 N m [3]
