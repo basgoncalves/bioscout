@@ -49,6 +49,9 @@ def step(path, name):
     return base, None, "one_at_a_time", "sensitivity"
 
 
+DOC = "https://github.com/basgoncalves/bioscout/blob/main/docs/guide/yaml-files.md"
+
+
 def dump(path, data):
     """Write ``data`` as YAML with the bioscout version first."""
     import yaml
@@ -56,5 +59,6 @@ def dump(path, data):
     out = {"bioscout": version(), **{k: v for k, v in data.items() if k != "bioscout"}}
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(f"bioscout: {out.pop('bioscout')}  # see documentation in {DOC}\n")   # the description lives in the docs
         yaml.safe_dump(out, fh, sort_keys=False, allow_unicode=True, default_flow_style=None)
     return path

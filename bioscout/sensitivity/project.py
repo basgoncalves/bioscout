@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -52,7 +53,8 @@ def read_setup(path):
             raise ValueError(f"{path}: trials: {{<participant>/<session>: [trial, ...]}} is empty")
         if not d.get("iteration"):
             raise ValueError(f"{path}: iteration: is empty")
-        return {"steps": steps, "step": steps[0], "iteration": str(d["iteration"]), "setup": path,
+        its = [str(x) for x in d["iteration"]] if isinstance(d["iteration"], (list, tuple)) else [str(d["iteration"])]
+        return {"steps": steps, "step": steps[0], "iteration": its[0], "iterations": its, "setup": path,
                 "jobs": int(d.get("jobs") or 1), "name": d.get("name"),
                 "trials": [(str(k).replace("\\", "/").strip("/"),
                             [str(x) for x in (v if isinstance(v, (list, tuple)) else str(v or "*").split())] or ["*"])
@@ -105,10 +107,10 @@ def _project(project_dir):
 def _setup_path(project, p):
     if os.path.isabs(p) and os.path.isfile(p):
         return p
-    for c in (os.path.join(project, p), os.path.join(project, "setupFiles", p)):
+    for c in (os.path.join(project, p), os.path.join(project, "setupFiles", p), os.path.abspath(p)):   # also: relative to the cwd
         if os.path.isfile(c):
             return c
-    raise FileNotFoundError(f"sensitivity setup not found: {p} (looked in {project} and its setupFiles/)")
+    raise FileNotFoundError(f"sensitivity setup not found: {p} (looked in {project}, its setupFiles/ and the current folder)")
 
 
 def _trial_dirs(project, cfg):
@@ -136,6 +138,24 @@ def _folder(step_setup, step):
 
 
 def run_project(project_dir, setup, name=None, jobs=None, analyse_only=False, log=print, steps=None):
+    """See _run_project; then the setup's compare: block (existing iterations side by side, no simulation)."""
+    steps_run = [x for x in (steps or []) if x != "compare"] or (None if not steps else ["__none__"])
+    r = _run_project(project_dir, setup, name, jobs, analyse_only, log, steps_run)
+    project = _project(project_dir)
+    sfile = _setup_path(project, setup)
+    from bioscout.setupfile import is_yaml, load as _load
+    if is_yaml(sfile) and isinstance(_load(sfile).get("compare"), dict) and (not steps or "compare" in steps):
+        from bioscout.sensitivity import compare as _cmp
+        cfg = read_setup(sfile)
+        nm = name or cfg.get("name")
+        try:
+            r["written"] = r.get("written", []) + _cmp.run(project, sfile, nm, lambda it: _trial_dirs(project, dict(cfg, iteration=it)), log=log)
+        except Exception as e:                                   # noqa: BLE001
+            log(f"[compare] skipped: {type(e).__name__}: {e}")
+    return r
+
+
+def _run_project(project_dir, setup, name=None, jobs=None, analyse_only=False, log=print, steps=None):
     """Run every step's per-trial sweeps (unless ``analyse_only``), then each step's pooled analysis into
     <project>/results/<name>/ (name: the call's, else the file's `name:`). -> dict(dir, written)."""
     import shutil
@@ -149,6 +169,22 @@ def run_project(project_dir, setup, name=None, jobs=None, analyse_only=False, lo
     name = name or cfg.get("name")
     if not name:
         raise ValueError("no results name: give --name or `name:` in the setup")
+    if len(cfg.get("iterations") or []) > 1:                     # several iterations: one pass each, one page
+        written = []
+        for it in cfg["iterations"]:
+            log(f"[sensitivity] ===== iteration {it} =====")
+            r = _run_iteration(project, sfile, dict(cfg, iteration=it, iterations=[it], tag=it), name, jobs, analyse_only, log, steps)
+            written += r["written"]
+        from bioscout.sensitivity.viewer import write_html
+        h = write_html(os.path.join(project, "results", name), name)
+        if h:
+            written.append(h); log(f"[sensitivity] interactive page -> {h}")
+        return {"dir": os.path.join(project, "results", name), "written": written}
+    return _run_iteration(project, sfile, cfg, name, jobs, analyse_only, log, steps)
+
+
+def _run_iteration(project, sfile, cfg, name, jobs, analyse_only, log, steps, page=True):
+    import shutil
     todo = [s for s in cfg["steps"] if s not in DONE]
     if todo:
         raise NotImplementedError(f"sensitivity of {', '.join(todo)} is not implemented yet (implemented: {', '.join(DONE)})")
@@ -182,7 +218,7 @@ def run_project(project_dir, setup, name=None, jobs=None, analyse_only=False, lo
                 if st in ("id", "ceinms", "cmc", "moco"):           # their own runners: no full stage first
                     cmd = [sys.executable, "-m", f"bioscout.simulate.{st}_sensitivity", sdir, "--iteration", cfg["iteration"],
                            "--trial", ",".join(tns), "--setup", step_setup]
-                    if st in ("id", "cmc", "moco"):
+                    if st in ("id", "ceinms", "cmc", "moco"):
                         cmd += ["--jobs", str(jobs or cfg["jobs"])]
                 else:
                     cmd = [sys.executable, "-m", "bioscout", "simulate", sdir, st, "--iteration", cfg["iteration"],
@@ -200,10 +236,11 @@ def run_project(project_dir, setup, name=None, jobs=None, analyse_only=False, lo
             _live.end()
         except Exception:                                        # noqa: BLE001
             pass
-    from bioscout.sensitivity.viewer import write_html
-    h = write_html(out, name)
-    if h:
-        written.append(h); log(f"[sensitivity] interactive page -> {h}")
+    if not cfg.get("tag"):
+        from bioscout.sensitivity.viewer import write_html
+        h = write_html(out, name)
+        if h:
+            written.append(h); log(f"[sensitivity] interactive page -> {h}")
     return {"dir": out, "written": written}
 
 
@@ -231,6 +268,7 @@ def analyse(project, cfg, rows, name, step_setup=None, log=print):
         d = pd.read_csv(csv)
         d.insert(0, "trial", tn); d.insert(0, "session", ses); d.insert(0, "participant", ses.split("/")[0])
         d.insert(0, "unit", f"{ses}/{tn}")
+        d.insert(1, "task", re.sub(r"_\d+$", "", tn))           # Squat_35kg_01 -> Squat_35kg
         parts.append(d)
     if not parts:                                            # this step was never swept here: skip it, keep the others
         log(f"[sensitivity] {cfg['step']}: no trial has a sensitivity.csv yet -- step left out of the page")
@@ -239,33 +277,208 @@ def analyse(project, cfg, rows, name, step_setup=None, log=print):
     out = os.path.join(project, "results", name)
     res, fig = os.path.join(out, "results"), os.path.join(out, "figures")
     os.makedirs(res, exist_ok=True); os.makedirs(fig, exist_ok=True)
-    p_all = os.path.join(res, f"{cfg['step']}_sensitivity_all.csv"); df.to_csv(p_all, index=False)
+    key = cfg["step"] + (f"__{cfg['tag']}" if cfg.get("tag") else "")      # <step>__<iteration> with several iterations
+    p_all = os.path.join(res, f"{key}_sensitivity_all.csv"); df.to_csv(p_all, index=False)
     known = ("alpha", "beta", "gamma", "delta", "zeta", "effort", "passive", "max_reserve", "tendon", "tendon_stiffness",
              "rho", "zeta_hip", "zeta_knee", "zeta_ankle",
              "reserve", "exponent", "physiology", "strength", "filter", "shape_A", "kp_scale", "window", "reserve_leg", "w_effort", "w_jcf", "w_emg", "mesh_interval",
-             "cop_ap", "cop_ml", "grf_filter", "kin_filter")       # every step's settings
+             "cop_ap", "cop_ml", "grf_filter", "kin_filter", "emg_filter", "calibrated",
+             "emg_bp_low", "emg_bp_high", "emg_notch", "emg_lowpass", "emg_norm", "subject", "fmax")       # every step's settings
     settings = [c for c in known if c in df and df[c].astype(str).nunique() > 1]
     target = next((c[:-len("_peak_BW")] for c in df.columns if c.endswith("_peak_BW")), "hip_r")
-    outs = [c for c in ("invivo_rmse_BW", "invivo_peak_error_BW", "peak_abs_residual_Nm", "peak_abs_reserve_Nm", "id_rmse_Nm") if c in df]
+    _add_reserve_pct(df, rows, cfg, folder)                       # peak reserve, % of each DoF's inverse-dynamics range
+    _add_baseline_change(df, target)                              # without in vivo: peak JCF change vs the baseline run
+    try:                                                          # the per-metric figures' comparisons, per run (2026-12-08)
+        _add_comparisons(df, rows, cfg, folder, log)
+    except Exception as e:                                        # noqa: BLE001
+        log(f"[sensitivity] comparisons skipped ({type(e).__name__}: {e})")
+    # in the order of figures/<step>/1..5: each column of 0_effects.png sums up one of them
+    outs = [c for c in ("moment_rmse_Nm", "id_rmse_Nm", "emg_rmse", "force_rank_rho", "invivo_rmse_BW", "invivo_peak_error_BW",
+                        "peak_change_pct") if c in df and df[c].notna().any()]
     ivp = _invivo_peaks(df, rows, cfg, folder)                    # each trial's in vivo peak over its window
     written = [p_all]
     written += effects_report(df, outs, settings, fig, csv_dir=res, interactions=(df["kind"] == "grid").any(),
-                              name=f"{cfg['step']}_sensitivity",
+                              name=f"{key}_sensitivity",
                               title=f"{name}: {cfg['step']} on {cfg['iteration']}, {df['unit'].nunique()} trials of "
                                     f"{df['participant'].nunique()} participant(s)", groups="unit",
-                              absolute=f"{target}_peak_BW", reference=ivp, units=True)
-    try:
-        written += _forces_figure(df, rows, cfg, folder, settings, fig, name)
-    except Exception as e:                                       # noqa: BLE001
-        log(f"[sensitivity] {cfg['step']}_forces.png skipped ({type(e).__name__}: {e})")
+                              absolute=["peak_reserve_pct", f"{target}_peak_BW", "knee_peak_BW", "ankle_peak_BW"], reference=ivp, units=True)
+    # several tasks: every task pooled above (trial = block, so the task is absorbed by it), and each task on its own
+    if df["task"].nunique() > 1:
+        for task, dt in df.groupby("task"):
+            try:
+                written += effects_report(dt, outs, settings, fig, csv_dir=res, interactions=(dt["kind"] == "grid").any(),
+                                          name=f"{key}_sensitivity_{task}",
+                                          title=f"{name}: {cfg['step']} on {cfg['iteration']}, {task}, {dt['unit'].nunique()} trials",
+                                          groups="unit", absolute=[f"{target}_peak_BW", "peak_reserve_pct"],
+                                          reference=None, units=True)
+            except Exception as e:                               # noqa: BLE001
+                log(f"[sensitivity] {key} {task}: model skipped ({type(e).__name__}: {e})")
+    # <step>_forces.png dropped 2026-12-08: figures/<step>/5_jcf.png (step_figures) shows it, with knee/ankle and the settings
     try:                                                         # data of the interactive sensitivity.html
         from bioscout.sensitivity.viewer import step_payload
-        written.append(step_payload(df, rows, cfg, folder, settings, os.path.join(res, f"{cfg['step']}_sensitivity_contrasts.csv"),
-                                    os.path.join(res, f"{cfg['step']}_viewer.json")))
+        written.append(step_payload(df, rows, cfg, folder, settings, os.path.join(res, f"{key}_sensitivity_contrasts.csv"),
+                                    os.path.join(res, f"{key}_viewer.json")))
     except Exception as e:                                       # noqa: BLE001
         log(f"[sensitivity] {cfg['step']}_viewer.json skipped ({type(e).__name__}: {e})")
+    import shutil                                                # the effects figure joins its step's folder: figures/<step>/0_effects*.png
+    moved = []
+    for w in written:
+        b = os.path.basename(str(w))
+        if str(w).endswith(".png") and os.path.dirname(str(w)) == fig and b.startswith(f"{key}_sensitivity"):
+            dst = os.path.join(fig, key, "0_effects" + b[len(f"{key}_sensitivity"):])
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(w, dst); moved.append(dst)
+        else:
+            moved.append(w)
+    written = moved
+    try:                                                         # per-metric figures: figures/<step>/1_moments.png ... 5_jcf.png
+        from bioscout.sensitivity.step_figures import figures as _step_figs
+        written += _step_figs(out, key, log=log)
+    except Exception as e:                                       # noqa: BLE001
+        log(f"[sensitivity] figures/{key}/ skipped ({type(e).__name__}: {e})")
     log(f"[sensitivity] pooled {len(df)} runs of {df['unit'].nunique()} trial(s) -> {out}")
     return {"dir": out, "written": written}
+
+
+LEG_DOFS = ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle")
+
+
+def _add_reserve_pct(df, rows, cfg, folder):
+    """df["peak_reserve_pct"]: per run, the largest over the leg DoFs of peak |reserve| / range of that DoF's ID moment
+    x 100 (the run's own inverse dynamics on the id step). Reserves: Reserves.sto, else the *_reserve columns of SO."""
+    import numpy as np
+    from bioscout.sensitivity.viewer import _sto
+    tdirs = {f"{ses}/{tn}": tdir for ses, _s, tn, tdir in rows}
+    out = []
+    for r in df.itertuples():
+        v = np.nan
+        try:
+            td = tdirs[r.unit]
+            rd = os.path.join(td, "muscle_forces", cfg["step"], folder)
+            rd = os.path.join(rd, "iterations", r.run) if os.path.isdir(os.path.join(rd, "iterations")) else os.path.join(rd, r.run)
+            rf = next((os.path.join(rd, f) for f in ("Reserves.sto", "StaticOptimization_force.sto", "SO_StaticOptimization_force.sto")
+                       if os.path.isfile(os.path.join(rd, f))), None)
+            idf = os.path.join(rd, "inverse_dynamics.sto")
+            idf = idf if os.path.isfile(idf) else os.path.join(td, "external_biomechanics", "inverse_dynamics.sto")
+            if rf and os.path.isfile(idf):
+                rc, R = _sto(rf); ic, I = _sto(idf)
+                best = []
+                for k, c in enumerate(rc):
+                    if not c.endswith("_reserve"):
+                        continue
+                    q = c[:-len("_reserve")]
+                    if not q.startswith(LEG_DOFS) or q + "_moment" not in ic:
+                        continue
+                    m = I[:, ic.index(q + "_moment")]
+                    best.append(100 * float(np.max(np.abs(R[:, k]))) / max(float(np.ptp(m)), 1e-6))
+                v = max(best) if best else np.nan
+        except Exception:                                        # noqa: BLE001
+            pass
+        out.append(v)
+    df["peak_reserve_pct"] = out
+
+
+def _add_baseline_change(df, target):
+    """df["peak_change_pct"]: each run's peak contact force against its trial's baseline run, % (for trials without in
+    vivo, e.g. the powerlifting tasks)."""
+    import numpy as np
+    col = f"{target}_peak_BW"
+    if col not in df:
+        return
+    b = df[df["kind"] == "baseline"].set_index("unit")[col]
+    df["peak_change_pct"] = [100 * (v / b[u] - 1) if u in b.index and b[u] else np.nan for u, v in zip(df["unit"], df[col])]
+
+
+def _add_comparisons(df, rows, cfg, folder, log=print):
+    """Per run, the comparisons of the per-metric figures (figures/<step>/1..5), so 0_effects.png tests them too:
+        moment_rmse_Nm     muscle moments (sum r x F) vs the trial's inverse dynamics, mean over the DoFs of the side
+        emg_rmse           activations vs EMG, mean over the muscles with an electrode
+        force_rank_rho     Spearman correlation of the muscles' peak forces with the trial's baseline run
+        knee_peak_BW, ankle_peak_BW   the other joints' peak contact force"""
+    import numpy as np
+    from bioscout.simulate.mew.bioscout_adapter import read_session_yaml
+    from bioscout.sensitivity import viewer as V
+    cols = {k: [np.nan] * len(df) for k in ("moment_rmse_Nm", "emg_rmse", "force_rank_rho", "knee_peak_BW", "ankle_peak_BW")}
+    info = {}
+    for ses, sdir, tn, tdir in rows:
+        y = read_session_yaml(tdir) or {}
+        rd = os.path.join(tdir, "muscle_forces", cfg["step"], folder)
+        info[f"{ses}/{tn}"] = dict(tdir=tdir, side=str(y.get("instrumented_side") or "r")[:1].lower(),
+                                   mass=y.get("body_mass") or V._session_mass(tdir),
+                                   runs=os.path.join(rd, "iterations") if os.path.isdir(os.path.join(rd, "iterations")) else rd)
+    ma_cache, emg_cache, peaks = {}, {}, {}
+
+    def id_curves(I, x):
+        p = os.path.join(I["tdir"], "external_biomechanics", "inverse_dynamics.sto")
+        if not os.path.isfile(p):
+            return {}
+        c, D = V._sto(p); t = D[:, c.index("time")]
+        return {dof: np.interp(x, t, D[:, c.index(f"{dof}_{I['side']}_moment")]) for dof in V.DOFS
+                if f"{dof}_{I['side']}_moment" in c}
+
+    def muscle_peaks(rdir, side):
+        f = next((os.path.join(rdir, x) for x in V.FORCE_FILES if os.path.isfile(os.path.join(rdir, x))), None)
+        if not f:
+            return None
+        c, F = V._sto(f)
+        return {m: float(np.max(np.abs(F[:, k]))) for k, m in enumerate(c)
+                if m != "time" and m.endswith("_" + side) and not m.endswith("_reserve")}
+    for i, r in enumerate(df.itertuples()):
+        I = info.get(r.unit)
+        if not I:
+            continue
+        rdir = os.path.join(I["runs"], str(r.run))
+        try:
+            acc = {}
+            V._moment_contrib(rdir, I["tdir"], I["side"], ma_cache, acc, "k")
+            f = next((os.path.join(rdir, x) for x in V.FORCE_FILES if os.path.isfile(os.path.join(rdir, x))), None)
+            if f and acc:
+                c, F = V._sto(f); t = F[:, c.index("time")]; x = np.linspace(t[0], t[-1], 101)
+                idc = id_curves(I, x)
+                e = []
+                for dof in {k[0] for k in acc}:
+                    mm = sum(np.mean(v, 0) for (d, _k, g), v in acc.items() if d == dof and g != "Reserve_actuators")
+                    if dof in idc and not np.isscalar(mm):
+                        e.append(float(np.sqrt(np.mean((mm - idc[dof]) ** 2))))
+                if e:
+                    cols["moment_rmse_Nm"][i] = float(np.mean(e))
+            sacc = {}
+            V._state(rdir, I["side"], 1.0, sacc, "k", V._emg_of(I["tdir"], emg_cache))
+            # EMG is stored for the baseline key only: rebuild it for this run
+            emg = V._emg_of(I["tdir"], emg_cache)
+            e = []
+            for (kind, _k, m), v in sacc.items():
+                if kind == "mact" and m in emg and f:
+                    te, ye = emg[m]; c, F = V._sto(f); t = F[:, c.index("time")]; x = np.linspace(t[0], t[-1], 101)
+                    e.append(float(np.sqrt(np.mean((np.mean(v, 0) - np.interp(x, te, ye)) ** 2))))
+            if e:
+                cols["emg_rmse"][i] = float(np.mean(e))
+            pk = muscle_peaks(rdir, I["side"])
+            if pk:
+                peaks[(r.unit, r.run)] = pk
+            jf = _jra_file(rdir)
+            for j in ("knee", "ankle"):
+                cv = None
+                for jn in ([f"{j}_{I['side']}", f"walker_knee_{I['side']}", f"Lerner_knee_{I['side']}"] if j == "knee" else [f"{j}_{I['side']}"]):
+                    cv = _curve(jf, jn, I["mass"])
+                    if cv is not None:
+                        break
+                if cv is not None:
+                    cols[f"{j}_peak_BW"][i] = float(np.max(cv))
+        except Exception as e:                                   # noqa: BLE001
+            log(f"[sensitivity] comparisons of {r.unit} {r.run} skipped ({type(e).__name__}: {e})")
+    base = {u: run for u, run, k in zip(df["unit"], df["run"], df["kind"]) if k == "baseline"}
+    for i, r in enumerate(df.itertuples()):
+        a, b = peaks.get((r.unit, r.run)), peaks.get((r.unit, base.get(r.unit)))
+        if a and b:
+            ms = [m for m in b if m in a]
+            if len(ms) > 3:
+                ra = np.argsort(np.argsort([-a[m] for m in ms])); rb = np.argsort(np.argsort([-b[m] for m in ms]))
+                cols["force_rank_rho"][i] = float(np.corrcoef(ra, rb)[0, 1])
+    for k, v in cols.items():
+        if np.isfinite(np.asarray(v, float)).any() and k not in df:
+            df[k] = v
+    return [k for k in cols if k in df]
 
 
 def _invivo_peaks(df, rows, cfg, folder):
@@ -387,7 +600,7 @@ def _forces_figure(df, rows, cfg, folder, settings, fig_dir, name):
     fig.suptitle(f"{name}: {cfg['step']} on {cfg['iteration']} -- mean over {len(info)} trials (band = range over the "
                  f"trials), each setting varied alone, the others at the baseline", fontsize=10)
     fig.tight_layout(rect=(0, 0, 1, 0.96))
-    p = os.path.join(fig_dir, f"{cfg['step']}_forces.png"); fig.savefig(p, dpi=130); plt.close(fig)
+    p = os.path.join(fig_dir, f"{cfg['step']}{('__' + cfg['tag']) if cfg.get('tag') else ''}_forces.png"); fig.savefig(p, dpi=130); plt.close(fig)
     return [p]
 
 

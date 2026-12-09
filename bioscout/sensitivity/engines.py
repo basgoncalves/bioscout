@@ -41,6 +41,31 @@ ENGINES = {          # engine name -> what session.yaml's `engine:` is set to (a
 JOINTS = ("hip", "knee", "ankle")
 
 
+def _logo(name):
+    """data: URI of the engine's / method's logo (bioscout/assets), "" when there is none."""
+    try:
+        from bioscout.assets import logo_uri
+        return logo_uri(name)
+    except Exception:                                            # noqa: BLE001
+        return ""
+
+
+def _pipe_section(out):
+    """The pipelines figures (results/<name>/pipelines/<variant>/<guard>/*.png) as a section of engines.html."""
+    import glob
+    figs = sorted(glob.glob(os.path.join(out, "pipelines", "*", "*", "engine_*.png"))) + \
+        sorted(glob.glob(os.path.join(out, "pipelines", "sensitivity", "*.png")))
+    if not figs:
+        return ""
+    lg = "".join(f'<img src="{_logo(n)}" alt="{n}" title="{n}" style="height:34px;margin-right:10px;vertical-align:middle;border-radius:6px">'
+                 for n in ("opensim", "ceinms", "mew", "mewtwo") if _logo(n))
+    rows = "".join(f'<figure style="margin:14px 0"><figcaption class="note">{os.path.relpath(f, out).replace(os.sep, "/")}</figcaption>'
+                   f'<a href="{os.path.relpath(f, out).replace(os.sep, "/")}" target=_blank><img src="{os.path.relpath(f, out).replace(os.sep, "/")}" '
+                   f'style="max-width:100%;background:#fff;border-radius:6px"></a></figure>' for f in figs)
+    return (f'<section style="padding:10px 18px"><h2>Pipelines on one trial {lg}</h2><p class="note">OpenSim + SO, OpenSim + CEINMS, '
+            f'pyosim + mew, pyosim + mewtwo (bioscout.sensitivity.pipelines)</p>{rows}</section>')
+
+
 def read_setup(path):
     from bioscout.setupfile import load
     d = load(path)
@@ -56,7 +81,7 @@ def read_setup(path):
         raise ValueError(f"{path}: engine baseline {base!r} is not in values {vals}")
     tr = d.get("trials") or {}
     return {"name": d.get("name"), "iteration": str(d.get("iteration")), "steps": [str(s) for s in (e.get("steps") or ["exbiomec", "ma", "so", "jra"])],
-            "baseline": base, "values": vals, "report_time": bool(e.get("report_time", True)), "rerun": bool(e.get("rerun", False)), "plots": bool(e.get("plots", False)),
+            "baseline": base, "values": vals, "report_time": bool(e.get("report_time", True)), "rerun": bool(e.get("rerun", False)), "plots": bool(e.get("plots", False)), "pipelines": d.get("pipelines"), "sensitivity": d.get("sensitivity"),
             "trials": [(str(k).replace("\\", "/").strip("/"), [str(x) for x in (v if isinstance(v, (list, tuple)) else str(v or "*").split())])
                        for k, v in tr.items()]}
 
@@ -253,7 +278,17 @@ def run(project, setup, log=print, analyse_only=False):
             os.path.join(out, "engines_wall.csv"), index=False)
     page = _PAGE.replace("__DATA__", json.dumps({"cfg": {k: v for k, v in cfg.items() if k != "trials"}, "rows": df.replace({np.nan: None}).to_dict("records"),
                                                  "times": tdf.replace({np.nan: None}).to_dict("records") if len(tdf) else [],
-                                                 "curves": curves, "compares": list(pages), "pages": pages, "plabels": plabels}).replace("</", "<\\/"))
+                                                 "curves": curves, "compares": list(pages), "pages": pages, "plabels": plabels,
+                                                 "logos": {e: _logo(e) for e in cfg.get("values") or []}}).replace("</", "<\\/"))
+    if cfg.get("pipelines") and not analyse_only:            # OpenSim + SO / + CEINMS, pyosim + mew / + mewtwo on one trial
+        from bioscout.sensitivity import pipelines as _pl
+        _pl.run(project, cfg, out, log=log)
+    sb = cfg.get("sensitivity")                             # the per-engine sensitivities drawn together (engine_figures)
+    if isinstance(sb, dict):
+        from bioscout.sensitivity import engine_figures as _ef
+        sens = {e: os.path.join(project, "results", str(n)) for e, n in sb.items() if e != "steps"}
+        _ef.figures(sens, os.path.join(out, "pipelines", "sensitivity"), steps=sb.get("steps"), log=log)
+    page = page.replace("</body>", _pipe_section(out) + "</body>")
     p = os.path.join(out, "engines.html")
     with open(p, "w", encoding="utf-8") as fh:
         fh.write(page)
@@ -294,13 +329,14 @@ function showSig(c){SIG.srcdoc=D.pages[c];HDR.style.display="none";MAIN.style.di
 window.showMain=()=>{SIG.style.display="none";SIG.removeAttribute("srcdoc");HDR.style.display="";MAIN.style.display="";try{sessionStorage.removeItem("engines_view")}catch(e){};draw();};
 document.querySelectorAll("#links button").forEach(a=>a.onclick=()=>showSig(a.dataset.c));
 try{const v=sessionStorage.getItem("engines_view");if(v&&D.pages[v])setTimeout(()=>showSig(v),0);}catch(e){}
+const LOGO=e=>(D.logos||{})[e]?`<img src="${D.logos[e]}" alt="" style="height:22px;width:22px;object-fit:contain;vertical-align:-6px;margin-right:6px;border-radius:4px">`:"";   // engine / method logo (bioscout/assets)
 function draw(){document.documentElement.dataset.theme=dark?"dark":"light";document.getElementById("theme").textContent=dark?"☀️ light":"🌙 dark";
  const jb=document.getElementById("jb");jb.innerHTML="";["hip","knee","ankle"].forEach(j=>{const b=document.createElement("button");b.textContent=j;b.className=j===J?"on":"";b.onclick=()=>{J=j;draw();};jb.appendChild(b);});
  const E=C.values;
  const sd=a=>{a=a.filter(x=>x!=null);if(a.length<2)return null;const m=a.reduce((s,x)=>s+x,0)/a.length;return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
  const msd=a=>{const m=mean(a),q=sd(a),n=a.filter(x=>x!=null).length;return m==null?"–":`${fmt(m)}${q!=null?" ± "+fmt(q):""} <span class="note">(n=${n})</span>`;};
  document.getElementById("tab").innerHTML=`<tr><th>engine</th><th>peak JCF (BW)</th><th>RMSE vs in vivo (BW)</th><th>peak error (BW)</th><th>trials</th></tr>`+
-  E.map((e,i)=>{const R=D.rows.filter(r=>r.engine===e);return `<tr><td><span style="color:${col(e,i)}">●</span> ${e}${e===C.baseline?" (baseline)":""} <span class="note">${(R[0]||{}).iteration||""}</span></td>
+  E.map((e,i)=>{const R=D.rows.filter(r=>r.engine===e);return `<tr><td><span style="color:${col(e,i)}">●</span> ${LOGO(e)}${e}${e===C.baseline?" (baseline)":""} <span class="note">${(R[0]||{}).iteration||""}</span></td>
    <td>${msd(R.map(r=>r[J+"_peak"]))}</td><td>${msd(R.map(r=>r[J+"_rmse"]))}</td><td>${msd(R.map(r=>r[J+"_perr"]))}</td><td>${R.length}</td></tr>`;}).join("");
  document.getElementById("tn").textContent="mean ± SD over the trials (n = trials with a value); in vivo only at the instrumented joint";
  // times
@@ -309,7 +345,7 @@ function draw(){document.documentElement.dataset.theme=dark?"dark":"light";docum
    lay({barmode:"stack",height:300,margin:{l:50,r:10,t:10,b:40},yaxis:{title:{text:"s"},gridcolor:T().grid},legend:{orientation:"h"}}),{displaylogo:false,responsive:true});
   document.getElementById("ttab").innerHTML=`<tr><th>engine</th>${steps.map(s=>`<th>${s}</th>`).join("")}<th>total</th><th>× baseline</th></tr>`+
    E.map(e=>{const R=D.times.filter(r=>r.engine===e), tot=mean(R.map(r=>r.total)), tb=mean(D.times.filter(r=>r.engine===C.baseline).map(r=>r.total));
-    return `<tr><td>${e}</td>${steps.map(s=>`<td>${fmt(mean(R.map(r=>r[s])))}</td>`).join("")}<td><b>${fmt(tot)}</b></td><td>${tb&&tot?fmt(tot/tb):"–"}</td></tr>`;}).join("");
+    return `<tr><td>${LOGO(e)}${e}</td>${steps.map(s=>`<td>${fmt(mean(R.map(r=>r[s])))}</td>`).join("")}<td><b>${fmt(tot)}</b></td><td>${tb&&tot?fmt(tot/tb):"–"}</td></tr>`;}).join("");
   // projection: mean seconds per trial x N (one after another, no parallel jobs), per engine
   const NS=[1,5,10,100,1000], hr=v=>v<120?`${v.toFixed(0)} s`:v<7200?`${(v/60).toFixed(1)} min`:v<172800?`${(v/3600).toFixed(1)} h`:`${(v/86400).toFixed(1)} d`;
   const per=E.map(e=>mean(D.times.filter(r=>r.engine===e).map(r=>r.total)));

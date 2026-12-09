@@ -67,7 +67,7 @@ MGROUPS = (("Adductors", ("addbrev", "addlong", "addmag")), ("Gluteus_maximus", 
            ("Gluteus_med+min", ("glmed", "glmin")), ("Hamstrings", ("bflh", "bfsh", "semimem", "semiten")),
            ("Iliopsoas", ("iliacus", "psoas")), ("Rectus_femoris", ("recfem",)),
            ("Triceps_surae", ("gaslat", "gasmed", "soleus")), ("Vasti", ("vasint", "vaslat", "vasmed")))
-DOFS = ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle", "subtalar_angle")
+DOFS = ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "knee_adduction", "ankle_angle", "subtalar_angle")
 FORCE_FILES = ("MuscleForces.sto", "StaticOptimization_force.sto", "SO_StaticOptimization_force.sto", "CEINMS_forces.sto",
                "CMC_Actuation_force.sto", "moco_force.sto")
 
@@ -132,6 +132,47 @@ def _moment_contrib(fdir, tdir, side, cache, acc, key):
             acc.setdefault((dof, key, gn), []).append(v)
 
 
+def _kinematics(fdir, tdir, side, acc, key, arms=False):
+    """Joint angles (deg) of the side on the run's window (the run's own joint_angles.mot if it has one, else the
+    trial's) -> acc[("ik", key, dof)]; arms: the moment arms (m) of every muscle crossing a DoF ->
+    acc[("ma", "baseline", "<muscle> @ <dof>")] (geometry: the same in every run)."""
+    f = next((os.path.join(fdir, x) for x in FORCE_FILES if os.path.isfile(os.path.join(fdir, x))), None)
+    if not f:
+        return
+    try:
+        cols, F = _sto(f)
+        t = F[:, cols.index("time")]
+    except Exception:                                            # noqa: BLE001
+        return
+    x = np.linspace(t[0], t[-1], 101)
+    ik = next((p for p in (os.path.join(fdir, "joint_angles.mot"), os.path.join(tdir, "external_biomechanics", "joint_angles.mot"))
+               if os.path.isfile(p)), None)
+    if ik:
+        try:
+            ic, Q = _sto(ik)
+            ti = Q[:, ic.index("time")]
+            for dof in DOFS:
+                c = f"{dof}_{side}"
+                if c in ic:
+                    acc.setdefault(("ik", key, dof), []).append(np.interp(x, ti, Q[:, ic.index(c)]))
+        except Exception:                                        # noqa: BLE001
+            pass
+    if not arms:
+        return
+    for dof in DOFS:
+        p = os.path.join(tdir, "muscle_analysis", f"_MuscleAnalysis_MomentArm_{dof}_{side}.sto")
+        if not os.path.isfile(p):
+            continue
+        try:
+            mc, MA = _sto(p)
+        except Exception:                                        # noqa: BLE001
+            continue
+        tm = MA[:, mc.index("time")]
+        for k, c in enumerate(mc):
+            if c != "time" and c.endswith("_" + side) and np.abs(MA[:, k]).max() >= 1e-4:
+                acc.setdefault(("ma", "baseline", f"{c} @ {dof}"), []).append(np.interp(x, tm, MA[:, k]))
+
+
 STATE_FILES = {"act": ("Activations.sto", "StaticOptimization_activation.sto", "SO_StaticOptimization_activation.sto",
                        "CEINMS_activations.sto", "moco_activation.sto"),
                "lfn": ("NormFibreLengths.sto",),
@@ -182,6 +223,8 @@ def _state(fdir, side, bw, acc, key, emg=None):
             if c == "time" or not c.lower().endswith("_" + side) or c.endswith("_reserve") or c.startswith("lumbar"):
                 continue
             g.setdefault(_mgroup(c), []).append(np.interp(x, t, A[:, k]))
+            if kind in ("lfn", "fa"):                            # per muscle too: the curves panel's muscle menu (2026-12-08)
+                acc.setdefault(("m" + kind, key, c), []).append(np.interp(x, t, A[:, k]) / (bw if kind == "fa" else 1.0))
             if kind == "act":                                    # one muscle at a time in the viewer, EMG behind it
                 acc.setdefault(("mact", key, c), []).append(np.interp(x, t, A[:, k]))
                 if emg and c in emg and key == "baseline":
@@ -190,6 +233,49 @@ def _state(fdir, side, bw, acc, key, emg=None):
         for gn, vs in g.items():
             v = np.sum(vs, 0) / bw if kind in ("fa", "fp") else np.mean(vs, 0)
             acc.setdefault((kind, key, gn), []).append(v)
+
+
+def _reserve_pct(run_dir, tdir, side, mass):
+    """({joint: peak |reserve| / range of the DoF's ID moment x 100, max over the joint's DoFs}, failed frames %): a frame
+    fails when a reserve sits at its bound (|r| >= 0.99 x the optimal force of actuators_so.xml, SO runs) or a pelvis
+    residual force exceeds 1 BW. The run's own inverse_dynamics.sto when it has one (id step)."""
+    import xml.etree.ElementTree as ET
+    out, fail = {}, None
+    rf = next((os.path.join(run_dir, f) for f in ("Reserves.sto", "StaticOptimization_force.sto", "SO_StaticOptimization_force.sto")
+               if os.path.isfile(os.path.join(run_dir, f))), None)
+    idf = os.path.join(run_dir, "inverse_dynamics.sto")
+    idf = idf if os.path.isfile(idf) else os.path.join(tdir, "external_biomechanics", "inverse_dynamics.sto")
+    if not rf or not os.path.isfile(idf):
+        return out, fail
+    try:
+        rc, R = _sto(rf); ic, I = _sto(idf)
+    except Exception:                                            # noqa: BLE001
+        return out, fail
+    jd = {"hip": ("hip_flexion", "hip_adduction", "hip_rotation"), "knee": ("knee_angle", "knee_adduction"), "ankle": ("ankle_angle", "subtalar_angle")}
+    for j, ds in jd.items():
+        v = []
+        for q in ds:
+            c, k = f"{q}_{side}_reserve", f"{q}_{side}_moment"
+            if c in rc and k in ic:
+                v.append(100 * float(np.max(np.abs(R[:, rc.index(c)]))) / max(float(np.ptp(I[:, ic.index(k)])), 1e-6))
+        if v:
+            out[j] = round(max(v), 3)
+    bad = np.zeros(len(R), bool)
+    act = os.path.join(run_dir, "actuators_so.xml")
+    if os.path.isfile(act):
+        try:
+            for e in ET.parse(act).getroot().iter():
+                nm, of, mc = e.get("name"), e.findtext("optimal_force"), (e.findtext("max_control") or "1").strip()
+                if nm in rc and of and "inf" not in mc.lower():      # only bounded actuators can sit at their bound
+                    bad |= np.abs(R[:, rc.index(nm)]) >= 0.99 * float(of) * abs(float(mc))
+        except Exception:                                        # noqa: BLE001
+            pass
+    if mass:
+        for c in ("FX", "FY", "FZ"):
+            if c in rc:
+                bad |= np.abs(R[:, rc.index(c)]) > float(mass) * 9.80665
+    fail = round(100 * float(bad.mean()), 2)
+    return out, fail
 
 
 def _id_moments(tdir, side):
@@ -287,8 +373,13 @@ def step_payload(df, rows, cfg, folder, settings, contrasts_csv, out_json):
         I = info[u]
         m = {}
         res = _reserve_peaks(rdir, I["side"]) if rdir else {}
+        rpct, fail = _reserve_pct(rdir, I["tdir"], I["side"], I["mass"]) if rdir else ({}, None)
         for j, c in cs.items():
             e = {"peak": round(float(c.max()), 4)}
+            if j in rpct:
+                e["rpct"] = rpct[j]
+            if fail is not None:
+                e["fail"] = fail
             if j == I["ij"] and u in iv:
                 e["rmse"] = round(float(np.sqrt(np.mean((c - iv[u]) ** 2))), 4)
                 e["perr"] = round(float(c.max() - iv[u].max()), 4)
@@ -357,6 +448,7 @@ def step_payload(df, rows, cfg, folder, settings, contrasts_csv, out_json):
             add_contrib(r.unit, key, contrib_file(rdir))
             _moment_contrib(rdir, info[r.unit]["tdir"], info[r.unit]["side"], ma_cache, macc, key)
             _state(rdir, info[r.unit]["side"], bw_of(r.unit), sacc, key, _emg_of(info[r.unit]["tdir"], emg_cache))
+            _kinematics(rdir, info[r.unit]["tdir"], info[r.unit]["side"], sacc, key, arms=(key == "baseline"))
     # the trial's own SO (mew tab) as a reference row and curve
     so = {}
     if step != "so":
@@ -371,6 +463,12 @@ def step_payload(df, rows, cfg, folder, settings, contrasts_csv, out_json):
                 add_contrib(u, "SO", contrib_file(os.path.join(I["tdir"], "joint_contact_forces")))
                 _moment_contrib(os.path.join(I["tdir"], "muscle_forces", "so"), I["tdir"], I["side"], ma_cache, macc, "SO")
                 _state(os.path.join(I["tdir"], "muscle_forces", "so"), I["side"], bw_of(u), sacc, "SO")
+    for key, mu in mets.items():                                 # peak change vs the trial's baseline run, %
+        for u, mj in mu.items():
+            bm = (mets.get("baseline") or {}).get(u) or {}
+            for j, e in mj.items():
+                if isinstance(e, dict) and "peak" in e and (bm.get(j) or {}).get("peak"):
+                    e["dpk"] = round(100 * (e["peak"] / bm[j]["peak"] - 1), 3)
     idm_runs = {}                                                # id step: every run has its own inverse dynamics
     if step == "id":
         racc = {}
@@ -404,10 +502,11 @@ def step_payload(df, rows, cfg, folder, settings, contrasts_csv, out_json):
 
 def write_html(out_dir, name, steps=("id", "so", "ceinms", "mew", "cmc", "moco")):
     """sensitivity.html from every results/<step>_viewer.json there. -> path or None."""
+    import glob
     data = []
-    for st in steps:
-        p = os.path.join(out_dir, "results", f"{st}_viewer.json")
-        if os.path.isfile(p):
+    for st in steps:                                             # <step>_viewer.json, or <step>__<iteration>_viewer.json
+        for p in sorted(glob.glob(os.path.join(out_dir, "results", f"{st}_viewer.json"))
+                        + glob.glob(os.path.join(out_dir, "results", f"{st}__*_viewer.json"))):
             with open(p, encoding="utf-8") as fh:
                 data.append(json.load(fh))
     if not data:
@@ -456,9 +555,14 @@ table.cmp{border-collapse:collapse;font-size:12px;width:100%}table.cmp td,table.
 <section id="trials" style="display:none;padding:10px"><div class="card" id="trhead"></div>
 <div id="trcols" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px"></div></section>
 <main id="mainview"><div class="card"><div id="legend"></div><div id="forest"></div></div>
-<div><div class="card"><div id="curves"></div></div><div class="card" id="contribcard"><div id="contrib"></div></div><div class="card" id="info"></div></div></main>
+<div><div class="card"><div id="sigbar" style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px">show
+<select id="sigA"></select><select id="sigV"></select></div><div id="curves"></div></div><div class="card" id="contribcard"><div id="contrib"></div></div><div class="card" id="info"></div></div></main>
 <script>
 const DATA=__DATA__;
+// several iterations in one analysis (2026-12-07): each (step, iteration) is its own tab; d.method is the step
+const MULTI=new Set(DATA.map(d=>d.iteration)).size>1;
+DATA.forEach(d=>{d.method=d.method||d.step;if(MULTI&&!String(d.step).includes("@"))d.step=d.method+"@"+d.iteration;});
+const MM=d=>d.method||d.step, LBL=d=>MULTI?MM(d).toUpperCase()+" · "+d.iteration:MM(d).toUpperCase();
 let S=0, unit="abs", pinned=null, cur=null;
 let dark=(()=>{try{const v=localStorage.getItem("bioscout_theme");if(v)return v==="dark";}catch(e){}
  return matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;})();
@@ -472,7 +576,7 @@ document.getElementById("theme").onclick=()=>{dark=!dark;try{localStorage.setIte
 applyTheme();
 const nice=s=>s.replace(/_BW$/," (BW)").replace(/_Nm$/," (N·m)").replace(/_/g," ");
 const tabs=document.getElementById("tabs");
-DATA.forEach((d,i)=>{const b=document.createElement("button");b.textContent=d.step.toUpperCase()+" ("+d.iteration+")";
+DATA.forEach((d,i)=>{const b=document.createElement("button");b.textContent=MULTI?LBL(d):LBL(d)+" ("+d.iteration+")";
  b.onclick=()=>{S=i;pinned=null;cur=null;draw();};tabs.appendChild(b);});
 {const b=document.createElement("button");b.textContent="COMPARE";b.onclick=()=>{S=DATA.length;draw();};tabs.appendChild(b);}
 {const b=document.createElement("button");b.textContent="INDIVIDUAL TRIALS";b.onclick=()=>{S=DATA.length+1;draw();};tabs.appendChild(b);}
@@ -489,7 +593,7 @@ const DESC={
   zeta:[String.raw`\lambda`,"joint-load weight (setting: zeta); λ_j = λ × zeta_<joint>, F_j = summed muscle force crossing joint j"],
   effort:[String.raw`E(\mathbf a)`,String.raw`effort — activation: \(\sum_m a_m^{2}\), force: \(\sum_m (F_m/\mathrm{BW})^{2}\), moment: \(\sum_m\lVert W\,\mathbf r_m F_m\rVert^{2}\)`],passive:["passive","passive fibre force included"],
   max_reserve:["max_reserve","reserve bound per coordinate, N·m (none = unbounded, moments tracked softly)"],
-  tendon_stiffness:["tendon_stiffness","rigid, or a number: compliant tendon with that many × the Thelen 2003 stiffness"]},
+  tendon_stiffness:["tendon_stiffness","rigid, or a number: compliant tendon with that many × the Thelen 2003 stiffness"],emg_filter:["f_EMG","EMG envelope low-pass (Hz) of the EMG-tracking term; its runs track EMG (γ = 30 if the baseline has γ 0); 0 = the trial's own envelope"]},
  ceinms:{eq:String.raw`\begin{aligned}\min_{\mathbf a\in[0,1]^{n}}\ \ &\textcolor{@alpha}{\alpha\sum_{c}\Big(\sum_{m} r_{cm}\,F_m(a_m)-M^{\mathrm{ID}}_{c}\Big)^{2}}+\textcolor{@beta}{\beta\sum_{m} a_m^{2}}+\textcolor{@gamma}{\gamma\sum_{m\in\mathcal{E}}\big(a_m-a_m^{\mathrm{EMG}}\big)^{2}}\\[4pt]\text{with}\ \ &F_m(a_m)=\textcolor{@strength}{s}\,F_{0,m}\,a_m\,f_L(\tilde\ell_m)\,f_V(\tilde v_m)\cos\varphi_m,\qquad a_m^{\mathrm{EMG}}=\frac{e^{\textcolor{@shape_A}{A}\,u_m}-1}{e^{\textcolor{@shape_A}{A}}-1}\end{aligned}`,
   J:["uncalibrated","pyosim CEINMS execution, rigid tendon, no calibration (s = 1 unless varied); u_m: EMG envelope (0–1) of the muscles with EMG, ℰ; r_cm: moment arm of muscle m about coordinate c; no reserves: what the muscles do not make is the residual"],
   alpha:[String.raw`\alpha`,"moment tracking weight, N·m² (CEINMS's own scale)"],beta:[String.raw`\beta`,"effort weight"],
@@ -513,7 +617,7 @@ const DESC={
 const tex=(t,disp)=>{try{return katex.renderToString(t,{throwOnError:false,displayMode:!!disp});}catch(e){return t;}};
 const im=s=>s.replace(/\\\((.+?)\\\)/g,(_,t)=>tex(t));
 const sym=s=>/^[a-z_]+$/i.test(s)?`<b>${s}</b>`:tex(s);
-function legend(){const d=DATA[S], L=DESC[d.step]||{};
+function legend(){const d=DATA[S], L=DESC[MM(d)]||{};
  document.getElementById("legend").innerHTML=(L.eq?`<div class="eq">${tex(paint(L.eq),true)}</div>`:"")+(L.eq2?`<div class="eq" style="font-size:12px">${tex(paint(L.eq2),true)}</div>`:"")
   +(L.J?`<div style="margin-bottom:4px">${sym(L.J[0])}: ${L.J[1]}</div>`:"")
   +(L.W?`<div style="margin-bottom:4px">${tex(L.W[0])}: ${L.W[1]}</div>`:"")
@@ -522,17 +626,17 @@ function legend(){const d=DATA[S], L=DESC[d.step]||{};
   +d.settings.map(k=>`<span class="chip" style="border-color:${TC[k]||"var(--btnb)"}"><span style="color:${TC[k]||"inherit"}">${HEAD[k]||k}</span> = <b>${d.baseline[k]}</b></span>`).join("")+`</div>`
   +`<div style="margin-top:4px">Dotted line: baseline; grey band and dashed line: in vivo peak (range and mean of the trials)</div>`;}
 let J=null, CAT={};
-const ORDER=["cop_ap","cop_ml","grf_filter","kin_filter","w_effort","w_emg","w_jcf","reserve_leg","mesh_interval","kp_scale","window","alpha","beta","effort","gamma","delta","zeta","zeta_hip","zeta_knee","zeta_ankle","rho","max_reserve","passive","tendon","tendon_stiffness",
+const ORDER=["fmax","emg_bp_low","emg_bp_high","emg_notch","emg_lowpass","emg_norm","calibrated","cop_ap","cop_ml","grf_filter","kin_filter","emg_filter","w_effort","w_emg","w_jcf","reserve_leg","mesh_interval","kp_scale","window","alpha","beta","effort","gamma","delta","zeta","zeta_hip","zeta_knee","zeta_ankle","rho","max_reserve","passive","tendon","tendon_stiffness",
  "reserve","exponent","physiology","strength","shape_A","filter"];
 DATA.forEach(d=>d.settings.sort((a,b)=>(ORDER.indexOf(a)+99*(ORDER.indexOf(a)<0))-(ORDER.indexOf(b)+99*(ORDER.indexOf(b)<0))));
 // the view (tab, joint, selection, scroll) survives a reload
 let CMP={crit:"rmse",n:5,steps:null,sel:null}, CM={mode:"jcf",dof:"hip_flexion"}, IT={unit:null,run:{},mode:"trial",step:null};
 const VKEY="bioscout_sens_view:"+document.title;
-function saveView(){try{localStorage.setItem(VKEY,JSON.stringify({S,J,cur,y:window.scrollY,cmp:CMP,cm:CM,it:IT}));}catch(e){}}
+function saveView(){try{localStorage.setItem(VKEY,JSON.stringify({S,J,cur,y:window.scrollY,cmp:CMP,cm:CM,it:IT,task:TASK}));}catch(e){}}
 let _v=null;try{_v=JSON.parse(localStorage.getItem(VKEY)||"null");}catch(e){}
-if(_v){if(_v.S<=DATA.length+1)S=_v.S;if(_v.cmp)CMP=Object.assign(CMP,_v.cmp);if(_v.cm)CM=Object.assign(CM,_v.cm);if(_v.it)IT=Object.assign(IT,_v.it);J=_v.J||null;cur=_v.cur||null;}
+if(_v){if(_v.S<=DATA.length+1)S=_v.S;if(_v.cmp)CMP=Object.assign(CMP,_v.cmp);if(_v.cm)CM=Object.assign(CM,_v.cm);if(_v.it)IT=Object.assign(IT,_v.it);J=_v.J||null;cur=_v.cur||null;TASK=_v.task||null;}
 window.addEventListener("beforeunload",saveView);
-const TC={cop_ap:"#ff8c42",cop_ml:"#c77dff",grf_filter:"#2ec4b6",kin_filter:"#e6c229",alpha:"#4e9bff",beta:"#f5a623",gamma:"#c77dff",delta:"#2ec4b6",zeta:"#ff8c42",zeta_hip:"#ff8c42",zeta_knee:"#e0a060",zeta_ankle:"#c8753a",
+const TC={fmax:"#ff7eb6",emg_bp_low:"#7fb3d5",emg_bp_high:"#5b8fd0",emg_notch:"#2ab7ca",emg_lowpass:"#9fa8ff",emg_norm:"#c77dff",calibrated:"#e6c229",emg_filter:"#9fa8ff",cop_ap:"#ff8c42",cop_ml:"#c77dff",grf_filter:"#2ec4b6",kin_filter:"#e6c229",alpha:"#4e9bff",beta:"#f5a623",gamma:"#c77dff",delta:"#2ec4b6",zeta:"#ff8c42",zeta_hip:"#ff8c42",zeta_knee:"#e0a060",zeta_ankle:"#c8753a",
  rho:"#8bc34a",effort:"#e6c229",passive:"#9fa8ff",max_reserve:"#e07be0",tendon_stiffness:"#7fb3d5",tendon:"#7fb3d5",
  reserve:"#e07be0",exponent:"#e6c229",shape_A:"#c77dff",kp_scale:"#4e9bff",window:"#2ec4b6",reserve_leg:"#e07be0",w_effort:"#f5a623",w_jcf:"#ff8c42",w_emg:"#c77dff",mesh_interval:"#2ec4b6",physiology:"#9fa8ff",strength:"#8bc34a",filter:"#2ec4b6"};
 function hsl(hex){let r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;
@@ -542,22 +646,33 @@ function shade(f,i,n){const [h,s_]=hsl(TC[f]||"#6b9bff");const l=n<=1?58:30+45*i
 function keyCol(d,k){if(k==="SO")return"#ff4d5a";if(k==="baseline")return TH().base;const f=k.split("|")[0];
  const ks=d.keys.filter(x=>x.startsWith(f+"|"));return shade(f,ks.indexOf(k),ks.length);}
 const paint=t=>t.replace(/@([A-Za-z_]+)/g,(_,k)=>TC[k]||"#888");
-const HEAD={cop_ap:"Δ_AP · CoP error, anterior (mm)",cop_ml:"Δ_ML · CoP error, lateral (mm)",grf_filter:"f_F · GRF low-pass (Hz)",kin_filter:"f_q · coordinate low-pass (Hz)",alpha:"α · moment tracking weight",beta:"β · effort weight",gamma:"γ · EMG tracking weight",delta:"δ · smoothing",
+const HEAD={fmax:"F_max start (model = with mvic_scaling, scaled = x1, handsfield)",emg_bp_low:"EMG band-pass, low corner (Hz)",emg_bp_high:"EMG band-pass, high corner (Hz)",emg_notch:"EMG notch (Hz, 0 = none)",emg_lowpass:"EMG envelope low-pass (Hz)",emg_norm:"EMG normalisation",calibrated:"calibrated muscles (CEINMS)",emg_filter:"f_EMG · EMG envelope low-pass (Hz)",cop_ap:"Δ_AP · CoP error, anterior (mm)",cop_ml:"Δ_ML · CoP error, lateral (mm)",grf_filter:"f_F · GRF low-pass (Hz)",kin_filter:"f_q · coordinate low-pass (Hz)",alpha:"α · moment tracking weight",beta:"β · effort weight",gamma:"γ · EMG tracking weight",delta:"δ · smoothing",
  zeta:"λ · joint-load weight",zeta_hip:"λ hip multiplier",zeta_knee:"λ knee multiplier",zeta_ankle:"λ ankle multiplier",
  rho:"ρ · reserve cost",effort:"E(a) · effort mode",passive:"passive fibre force",max_reserve:"r_max · reserve bound (N·m)",
  tendon:"tendon",tendon_stiffness:"tendon stiffness (× Thelen)",
  reserve:"r · reserve strength (N·m)",exponent:"p · activation exponent",physiology:"muscle physiology",strength:"strength (× F₀)",filter:"filter (Hz)",shape_A:"A · EMG shape",kp_scale:"k_p · tracking gain (× tasks)",window:"T · CMC window (s)",
  reserve_leg:"r · reserve strength (N·m)",w_effort:"w_E · effort weight",w_jcf:"w_J · joint reaction weight",w_emg:"w_EMG · EMG tracking weight",mesh_interval:"Δt · mesh interval (s)"};
-const COLS=[["peak","peak JCF (BW)"],["rmse","RMSE vs in vivo (BW)"],["perr","peak error vs in vivo (BW)"],["reserve","peak reserve (N·m)"]];
+const COLS_IV=[["peak","peak JCF (BW)"],["rmse","RMSE vs in vivo (BW)"],["perr","peak error vs in vivo (BW)"],["rpct","peak reserve (% of the DoF's ID range)"]];
+const COLS_NO=[["peak","peak JCF (BW)"],["dpk","peak JCF change vs baseline (%)"],["rpct","peak reserve (% of the DoF's ID range)"],["fail","failed frames (%)"]];
+let COLS=COLS_IV;
+const hasIV=d=>d&&Object.keys(d.invivo||{}).length>0;
+// tasks (2026-12-07): a trial's task is its name without the repetition number (Squat_35kg_01 -> Squat_35kg)
+const taskOf=u=>String(u).split("/").pop().replace(/_\d+$/,"");
+let TASK=null;
+function applyTask(){DATA.forEach(d=>{d._allU=d._allU||d.units.slice();d.units=TASK?d._allU.filter(u=>taskOf(u)===TASK):d._allU.slice();if(!d.units.length)d.units=d._allU.slice();});}
+function taskButtons(jb){const ts=[...new Set(DATA.flatMap(d=>(d._allU||d.units).map(taskOf)))];if(ts.length<2)return;
+ const sp=document.createElement("span");sp.style.marginLeft="14px";sp.innerHTML=`<span class="note">task</span> `;jb.appendChild(sp);
+ [null,...ts].forEach(t=>{const b=document.createElement("button");b.textContent=t||"all tasks";b.className=t===TASK?"on":"";b.onclick=()=>{TASK=t;saveView();draw();};jb.appendChild(b);});}
 function stats(v){v=v.filter(x=>x!=null&&isFinite(x));if(!v.length)return null;const n=v.length,m=v.reduce((a,b)=>a+b,0)/n;
  if(n<2)return{m,lo:null,hi:null,v};const sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/(n-1));
  const t=[0,12.71,4.30,3.18,2.78,2.57,2.45,2.36,2.31,2.26,2.23][n-1]||1.96;return{m,lo:m-t*sd/Math.sqrt(n),hi:m+t*sd/Math.sqrt(n),v};}
-function draw(){ document.getElementById("forest").style.display="";
+function draw(){ applyTask(); COLS=hasIV(DATA[Math.min(S,DATA.length-1)])?COLS_IV:COLS_NO; document.getElementById("forest").style.display="";
  document.getElementById("mainview").style.display=""; document.getElementById("trials").style.display="none"; if(S===DATA.length+1){drawTrials();return;} if(S>=DATA.length){drawCompare();return;} legend();
  [...tabs.children].forEach((b,i)=>b.classList.toggle("on",i===S));
  const d=DATA[S], T=TH(); if(!J||!d.joints.includes(J))J=d.ij;
  const jb=document.getElementById("joints"); jb.innerHTML="";
  d.joints.forEach(j=>{const b=document.createElement("button");b.textContent=j;b.className=j===J?"on":"";b.onclick=()=>{J=j;draw();};jb.appendChild(b);});
+ taskButtons(jb);
  const keys=d.keys.concat(d.metrics.SO?["SO"]:[]);
  const lab=k=>k==="baseline"?"<b>baseline</b>":k==="SO"?"<b>SO (trial's own)</b>":(()=>{const [f,v]=k.split("|");return v+"\u200b".repeat(d.settings.indexOf(f)+1);})();
  // categories top to bottom: baseline, then one heading per setting with its values, a gap between groups
@@ -713,7 +828,7 @@ function ivPeak(d){const p=d.units.filter(u=>d.invivo[u]).map(u=>Math.max(...d.i
 function combo(d,k){const r=cval(d,k,"rmse"), q=resPct(d,k), p=ivPeak(d);return r==null||q==null||!p?null:100*r/p+q;}
 function cval(d,k,c){if(c==="resp")return resPct(d,k);if(c==="combo")return combo(d,k);const v=d.units.map(u=>{const m=(d.metrics[k]||{})[u]||{};const x=c==="_emg"?m._emg:((m[J]||{})[c]);return x==null?null:(c==="perr"?Math.abs(x):x);}).filter(x=>x!=null);
  return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;}
-const JDOF={hip:["hip_flexion","hip_adduction","hip_rotation"],knee:["knee_angle"],ankle:["ankle_angle","subtalar_angle"]};
+const JDOF={hip:["hip_flexion","hip_adduction","hip_rotation"],knee:["knee_angle","knee_adduction"],ankle:["ankle_angle","subtalar_angle"]};
 function idPeak(d){const v=(JDOF[J]||[]).map(q=>((d.idm||{})[q]||[]).reduce((a,b)=>Math.max(a,Math.abs(b)),0));return v.length?Math.max(...v):0;}
 function resPct(d,k){const r=cval(d,k,"reserve"), p=idPeak(d);return r==null||!p?null:100*r/p;}
 function itemName(d,k){return k==="baseline"?"baseline":k==="SO"?"SO (trial's own)":k.replace("|"," = ");}
@@ -735,17 +850,17 @@ function drawCompare(){
  const stepCol={id:"#ff8c42",so:"#ff4d5a",ceinms:"#c77dff",mew:"#4e9bff",cmc:"#2ec4b6",moco:"#e6c229"};
  const opt=Object.entries(CRIT).map(([c,[t]])=>`<option value="${c}" ${c===CMP.crit?"selected":""}>${t}</option>`).join("");
  const row=(x,i)=>{const on=CMP.sel.includes(x.id);return `<tr><td><input type="checkbox" data-id="${x.id}" ${on?"checked":""}></td><td>${i+1}</td>
-  <td><span style="color:${stepCol[x.d.step]||"inherit"}">${x.k==="SO"?"SO":x.d.step.toUpperCase()}</span></td>
+  <td><span style="color:${stepCol[MM(x.d)]||"inherit"}">${x.k==="SO"?"SO":LBL(x.d)}</span></td>
   <td><span style="color:${keyCol(x.d,x.k)}">●</span> ${itemName(x.d,x.k)}</td><td style="text-align:right">${fmt(x.v)}</td>
   <td style="text-align:right">${fmt(resPct(x.d,x.k))}</td></tr>`;};
  document.getElementById("legend").innerHTML=`<div class="basebox"><b>Best and worst runs of each method: SO, CEINMS, MEW</b> at the <b>${J}</b> (mean of the trials)<br>
   rank by <select id="crit">${opt}</select> &nbsp; show <select id="ncmp">${[3,5,10,20].map(v=>`<option ${v===CMP.n?"selected":""}>${v}</option>`).join("")}</select> best / worst &nbsp;
-  ${DATA.map(d=>`<label><input type="checkbox" class="stp" value="${d.step}" ${CMP.steps.includes(d.step)?"checked":""}> ${d.step.toUpperCase()}</label>`).join(" ")}
+  ${DATA.map(d=>`<label><input type="checkbox" class="stp" value="${d.step}" ${CMP.steps.includes(d.step)?"checked":""}> ${LBL(d)}</label>`).join(" ")}
   &nbsp; <button id="clr">clear selection</button><div class="note">tick runs to plot them on the right (default: the best of each method); lower = better (peak JCF: lower peak)</div></div>`;
  const tab=(ttl,arr)=>`<div style="flex:1;min-width:240px"><h4 style="margin:6px 0">${ttl}</h4><table class="cmp"><tr><th></th><th>#</th><th>step</th><th>run</th><th>${CRIT[CMP.crit][0]}</th><th>peak reserve<br>(% of peak ID)</th></tr>${arr.map(row).join("")}</table></div>`;
  Plotly.purge("forest");
  const F=document.getElementById("forest");
- F.innerHTML=items.length?per.filter(p=>p.best.length).map(p=>`<div style="padding:4px 10px 10px"><h3 style="margin:8px 0 2px;color:${stepCol[p.d.step]}">${p.d.step.toUpperCase()}</h3>
+ F.innerHTML=items.length?per.filter(p=>p.best.length).map(p=>`<div style="padding:4px 10px 10px"><h3 style="margin:8px 0 2px;color:${stepCol[MM(p.d)]}">${LBL(p.d)}</h3>
    <div style="display:flex;gap:16px;flex-wrap:wrap">${tab("best",p.best)}${tab("worst",p.worst)}</div></div>`).join(""):`<div class="note" style="padding:10px">no runs have this value at the ${J}${CMP.crit==="_emg"?" (EMG error: CEINMS only)":""}</div>`;
  document.getElementById("crit").onchange=e=>{CMP.crit=e.target.value;CMP.sel=null;saveView();draw();};
  document.getElementById("ncmp").onchange=e=>{CMP.n=+e.target.value;CMP.sel=null;saveView();draw();};
@@ -758,14 +873,14 @@ function drawCompare(){
  if(mi)tr.push({x,y:mi,mode:"lines",line:{color:T.iv,dash:"dash",width:1.6},name:"in vivo"});
  const dashes=["solid","dot","dashdot","longdash"];
  pick.forEach((p,i)=>{const C=p.k==="SO"?((p.d.so||{})[J]||{}):(((p.d.curves[J]||{})[p.k])||{});const m=mean(p.d.units.map(u=>C[u]));if(!m)return;
-  tr.push({x,y:m,mode:"lines",line:{color:p.k==="SO"?"#ff4d5a":(stepCol[p.d.step]||T.run),width:2.4,dash:dashes[Math.floor(i/1)%dashes.length]},
-   name:`${p.k==="SO"?"SO":p.d.step.toUpperCase()}: ${itemName(p.d,p.k)} (${fmt(p.v)})`});});
+  tr.push({x,y:m,mode:"lines",line:{color:p.k==="SO"?"#ff4d5a":(stepCol[MM(p.d)]||T.run),width:2.4,dash:dashes[Math.floor(i/1)%dashes.length]},
+   name:`${p.k==="SO"?"SO":LBL(p.d)}: ${itemName(p.d,p.k)} (${fmt(p.v)})`});});
  Plotly.react("curves",tr,themeLay({height:520,margin:{l:55,r:10,t:90,b:45},title:{text:"selected runs — "+J,font:{size:14},x:0.5,xanchor:"center",y:0.98,yanchor:"top"},
   xaxis:{gridcolor:T.grid,title:{text:"% of trial window",font:{size:11}}},yaxis:{gridcolor:T.grid,title:{text:J+" contact force (BW)",font:{size:11}},rangemode:"tozero"},
   legend:{font:{size:10},orientation:"h",x:0,xanchor:"left",y:1.02,yanchor:"bottom"}}),{displaylogo:false,responsive:true});
  drawContribMulti(pick);
  let h=`<b>selected runs</b> at the <b>${J}</b>, mean of the trials<table><tr><th>step</th><th>run</th>`+COLS.map(c=>`<th>${c[1]}</th>`).join("")+`<th>peak reserve (% of peak ID)</th><th>EMG error</th></tr>`;
- pick.forEach(p=>{const st=c=>cval(p.d,p.k,c);h+=`<tr><td>${p.k==="SO"?"SO":p.d.step.toUpperCase()}</td><td>${itemName(p.d,p.k)}</td>`+COLS.map(c=>`<td>${fmt(c[0]==="perr"?(()=>{const v=p.d.units.map(u=>((((p.d.metrics[p.k]||{})[u])||{})[J]||{}).perr).filter(z=>z!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;})():st(c[0]))}</td>`).join("")+`<td>${fmt(resPct(p.d,p.k))}</td><td>${fmt(st("_emg"))}</td></tr>`;});
+ pick.forEach(p=>{const st=c=>cval(p.d,p.k,c);h+=`<tr><td>${p.k==="SO"?"SO":LBL(p.d)}</td><td>${itemName(p.d,p.k)}</td>`+COLS.map(c=>`<td>${fmt(c[0]==="perr"?(()=>{const v=p.d.units.map(u=>((((p.d.metrics[p.k]||{})[u])||{})[J]||{}).perr).filter(z=>z!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;})():st(c[0]))}</td>`).join("")+`<td>${fmt(resPct(p.d,p.k))}</td><td>${fmt(st("_emg"))}</td></tr>`;});
  document.getElementById("info").innerHTML=h+"</table>";
  setTimeout(saveView,0);
 }
@@ -783,7 +898,7 @@ function drawTrials(){
  document.getElementById("trhead").innerHTML=`<div style="padding:6px 10px">
   <span class="seg"><button data-v="trial" class="${byM?"":"on"}">same trial, every method</button><button data-v="method" class="${byM?"on":""}">same method, every trial</button></span> &nbsp;
   at the <b>${J}</b> &nbsp;
-  ${byM?`method <select id="itm">${DATA.map(d=>`<option value="${d.step}" ${d.step===IT.step?"selected":""}>${d.step.toUpperCase()}</option>`).join("")}</select>
+  ${byM?`method <select id="itm">${DATA.map(d=>`<option value="${d.step}" ${d.step===IT.step?"selected":""}>${LBL(d)}</option>`).join("")}</select>
    run <select id="itmr">${dM.keys.map(q=>`<option value="${q}" ${q===IT.run[dM.step]?"selected":""}>${itemName(dM,q)}</option>`).join("")}</select>`
   :`trial <select id="itu">${U.map(u=>`<option value="${u}" ${u===IT.unit?"selected":""}>${u}</option>`).join("")}</select>`} &nbsp;
   ${segHtml()}
@@ -805,19 +920,19 @@ function drawTrials(){
  colsDef.forEach(({d,u},i)=>{ const iv=J===d0.ij?d0.invivo[u]:null;
   const col=document.createElement("div"); col.className="card"; col.style.minWidth="0"; cols.appendChild(col);
   const k=IT.run[d.step], m=((((d.metrics[k]||{})[u])||{})[J])||{};
-  col.innerHTML=`<div style="padding:6px 8px">`+(byM?`<b style="color:${stepCol[d.step]};font-size:15px">${u.split("/").pop()}</b> <span class="note">${d.step.toUpperCase()}: ${itemName(d,k)}</span>`
-   :`<b style="color:${stepCol[d.step]};font-size:15px">${d.step.toUpperCase()}</b> &nbsp;
+  col.innerHTML=`<div style="padding:6px 8px">`+(byM?`<b style="color:${stepCol[MM(d)]};font-size:15px">${u.split("/").pop()}</b> <span class="note">${LBL(d)}: ${itemName(d,k)}</span>`
+   :`<b style="color:${stepCol[MM(d)]};font-size:15px">${LBL(d)}</b> &nbsp;
    <select class="itr" data-s="${d.step}">${d.keys.map(q=>`<option value="${q}" ${q===k?"selected":""}>${itemName(d,q)}</option>`).join("")}</select>`)+`
    <table class="cmp" style="margin-top:6px"><tr><th>peak JCF</th><th>RMSE vs in vivo</th><th>peak error</th><th>peak reserve</th></tr>
    <tr><td>${fmt(m.peak)} BW</td><td>${fmt(m.rmse)} BW</td><td>${fmt(m.perr)} BW</td><td>${fmt(m.reserve)} N·m</td></tr></table></div>
    <div class="pl"></div><div class="ct"></div>`;
   const tr=[];if(iv)tr.push({x,y:iv,mode:"lines",line:{color:T.iv,dash:"dash",width:1.5},name:"in vivo"});
   if(soT[u])tr.push({x,y:soT[u],mode:"lines",line:{color:"#ff4d5a",width:1.2},name:"SO (trial's own)"});
-  if(curv[i])tr.push({x,y:curv[i],mode:"lines",line:{color:stepCol[d.step],width:2.6},name:itemName(d,k)});
+  if(curv[i])tr.push({x,y:curv[i],mode:"lines",line:{color:stepCol[MM(d)],width:2.6},name:itemName(d,k)});
   Plotly.react(col.querySelector(".pl"),tr,themeLay({height:360,margin:{l:45,r:8,t:10,b:70},
    xaxis:{gridcolor:T.grid,title:{text:"% of trial window",font:{size:10}}},yaxis:{gridcolor:T.grid,range:[0,hi*1.08],title:{text:J+" contact force (BW)",font:{size:10}}},
    legend:{font:{size:10},orientation:"h",x:0,y:-0.25}}),{displaylogo:false,responsive:true,displayModeBar:false});
-  const id="t"+i; NAMES[id]=itemName(d,k); COLK[id]=stepCol[d.step];
+  const id="t"+i; NAMES[id]=itemName(d,k); COLK[id]=stepCol[MM(d)];
   const fake={contrib:{},mcontrib:{},idm:d.idm}; fake.contrib[J]={}; fake.mcontrib[CM.dof]={};
   const C=((d.contrib||{})[J]||{})[k]; if(C)fake.contrib[J][id]=C;
   const M=((d.mcontrib||{})[CM.dof]||{})[k]; if(M)fake.mcontrib[CM.dof][id]=M;
@@ -832,18 +947,40 @@ function drawContribMulti(pick){
  const fake={contrib:{},mcontrib:{},keys:[],idm:(pick[0]||{d:DATA[0]}).d.idm}; fake.contrib[J]={}; fake.mcontrib[CM.dof]={};
  const ks=pick.map((p,i)=>{const id="c"+i;const C=((p.d.contrib||{})[J]||{})[p.k];if(C)fake.contrib[J][id]=C;
   const M=((p.d.mcontrib||{})[CM.dof]||{})[p.k];if(M)fake.mcontrib[CM.dof][id]=M;
-  fake.mstate=fake.mstate||{memg:(p.d.mstate||{}).memg}; Object.entries(p.d.mstate||{}).forEach(([q,o])=>{if(o[p.k])(fake.mstate[q]=fake.mstate[q]||{})[id]=o[p.k];});NAMES[id]=(p.k==="SO"?"SO":p.d.step.toUpperCase())+": "+itemName(p.d,p.k);COLK[id]=p.k==="SO"?"#ff4d5a":keyCol(p.d,p.k);return id;});
+  fake.mstate=fake.mstate||{memg:(p.d.mstate||{}).memg}; Object.entries(p.d.mstate||{}).forEach(([q,o])=>{if(o[p.k])(fake.mstate[q]=fake.mstate[q]||{})[id]=o[p.k];});NAMES[id]=(p.k==="SO"?"SO":LBL(p.d))+": "+itemName(p.d,p.k);COLK[id]=p.k==="SO"?"#ff4d5a":keyCol(p.d,p.k);return id;});
  drawContrib(fake,ks);
 }
 const NAMES={}, COLK={};
 const REDRAW=()=>{if(S>=DATA.length)draw();else show(cur||"ALL");};
+// the curves panel's two menus (2026-12-08): what (analysis) and which (variable)
+const SIGA=[["jcf","joint contact force (BW)"],["ik","joint angles (deg)"],["mom","joint moments: muscles (N·m)"],
+ ["ma","moment arms (m)"],["mlfn","normalised fibre length"],["mact","activations"],["mfa","muscle force (BW)"]];
+let SA="jcf", SV=null;
+function sigVars(d,a){const ms=d.mstate||{};
+ if(a==="jcf")return d.joints; if(a==="mom")return Object.keys(d.mcontrib||{});
+ if(a==="ma")return Object.keys((ms.ma||{}).baseline||{}).sort();
+ return Object.keys((ms[a]||{}).baseline||{}).sort();}
+function sigMenus(d){const A=document.getElementById("sigA"),V=document.getElementById("sigV");if(!A)return;
+ A.innerHTML=SIGA.filter(([a])=>sigVars(d,a).length).map(([a,l])=>`<option value="${a}"${a===SA?" selected":""}>${l}</option>`).join("");
+ if(!sigVars(d,SA).length)SA="jcf"; const vs=sigVars(d,SA); if(SA==="jcf")SV=J; if(!vs.includes(SV))SV=vs.includes(d.ij)?d.ij:vs[0];
+ V.innerHTML=vs.map(v=>`<option${v===SV?" selected":""}>${v}</option>`).join("");
+ A.onchange=()=>{SA=A.value;SV=null;show(cur||"ALL");}; V.onchange=()=>{SV=V.value;if(SA==="jcf"){J=SV;draw();}else show(cur||"ALL");};}
+// {key: {unit: curve}} of the chosen signal (unit-less signals are already trial means: one pseudo unit "_")
+function sigCurves(d){if(SA==="jcf")return d.curves[J]||{};const o={};
+ if(SA==="mom"){const M=(d.mcontrib||{})[SV]||{};Object.entries(M).forEach(([k,g])=>{const gs=Object.entries(g).filter(([n])=>n!=="Reserve_actuators").map(([,v])=>v);
+  if(gs.length)o[k]={_:gs[0].map((_,i)=>gs.reduce((a,v)=>a+v[i],0))};});return o;}
+ const S0=((d.mstate||{})[SA])||{};Object.entries(S0).forEach(([k,g])=>{if(g[SV])o[k]={_:g[SV]};});return o;}
+function sigRef(d){if(SA==="mom"){const v=(d.idm||{})[SV];return v?{y:v,name:"inverse dynamics"}:null;}
+ if(SA==="mact"){const v=(((d.mstate||{}).memg||{}).EMG||{})[SV];return v?{y:v,name:"EMG"}:null;}return null;}
 function show(key){
- cur=key; setTimeout(saveView,0); const T=TH(), d=DATA[S], x=[...Array(101).keys()], U=d.units, C=d.curves[J]||{};
+ cur=key; setTimeout(saveView,0); const T=TH(), d=DATA[S], x=[...Array(101).keys()]; sigMenus(d);
+ const C=sigCurves(d), U=SA==="jcf"?d.units:["_"];
  const SOc=(d.so||{})[J]||{}, avg=o=>mean(U.map(u=>(o||{})[u]));
  const group=key.startsWith("G|")?key.slice(2):null, all=key==="ALL";
  const sel=all?d.keys.slice():group?["baseline"].concat(d.keys.filter(k=>k.startsWith(group+"|"))):(key==="baseline"?["baseline"]:["baseline",key]);
- const tr=[], mi=J===d.ij?mean(U.map(u=>d.invivo[u])):null, ms=avg(SOc);
+ const tr=[], mi=(SA==="jcf"&&J===d.ij)?mean(d.units.map(u=>d.invivo[u])):null, ms=SA==="jcf"?avg(SOc):null;
  if(mi)tr.push({x,y:mi,mode:"lines",line:{color:T.iv,dash:"dash",width:1.6},name:"in vivo"});
+ const rf=sigRef(d); if(rf)tr.push({x,y:rf.y,mode:"lines",line:{color:T.iv,dash:"dash",width:1.6},name:rf.name});
  if(ms)tr.push({x,y:ms,mode:"lines",line:{color:"#ff4d5a",width:key==="SO"?2.6:1.4},name:"SO (trial's own)"});
  const pal=["#6b9bff","#f2a93b","#46c37b","#c77dff","#2ec4d6","#ff7eb6","#b5b54a"];
  sel.forEach((k,i)=>{if(k==="SO")return;const m=avg(C[k]);if(!m)return;
@@ -853,8 +990,8 @@ function show(key){
    legendgroup:all?f:undefined,legendgrouptitle:all&&k!=="baseline"&&d.keys.filter(x=>x.startsWith(f+"|"))[0]===k?{text:HEAD[f]||f,font:{size:10,color:TC[f]}}:undefined});});
  const title=all?"all runs":group?(HEAD[group]||group)+": every value":(key==="baseline"?"baseline":key==="SO"?"SO (trial's own)":key.replace("|"," = ")+" vs baseline");
  Plotly.react("curves",tr,themeLay({height:520,margin:{l:55,r:10,t:90,b:45},
-  title:{text:title+" — "+J,font:{size:14},x:0.5,xanchor:"center",y:0.98,yanchor:"top"},
-  xaxis:{gridcolor:T.grid,title:{text:"% of trial window",font:{size:11}}},yaxis:{gridcolor:T.grid,title:{text:J+" contact force (BW)",font:{size:11}},rangemode:"tozero"},
+  title:{text:title+" — "+(SA==="jcf"?J:SV),font:{size:14},x:0.5,xanchor:"center",y:0.98,yanchor:"top"},
+  xaxis:{gridcolor:T.grid,title:{text:"% of trial window",font:{size:11}}},yaxis:{gridcolor:T.grid,title:{text:SA==="jcf"?J+" contact force (BW)":(SIGA.find(a=>a[0]===SA)||["",""])[1],font:{size:11}},rangemode:(SA==="jcf"||SA==="mact"||SA==="mfa")?"tozero":"normal"},
   legend:all?{font:{size:10},orientation:"v",x:1.01,xanchor:"left",y:1,groupclick:"toggleitem"}:{font:{size:11},orientation:"h",x:0,xanchor:"left",y:1.02,yanchor:"bottom"}}),{displaylogo:false,responsive:true});
  if(all)Plotly.relayout("curves",{"margin.r":190,height:Math.max(520,16*sel.length+120)});
  drawContrib(d, all?["baseline","SO"]:(key==="SO"?["baseline","SO"]:sel.concat(sel.includes("SO")?[]:["SO"])));

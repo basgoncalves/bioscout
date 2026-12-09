@@ -3923,11 +3923,22 @@ class Analyse:
             so_results_dir = os.path.join(self.path, os.path.dirname(self.so_forces)) \
                 if os.path.dirname(self.so_forces) else self.path
             os.makedirs(so_results_dir, exist_ok=True)
-            _os.run_so(osim_modelPath=self.model_dir,
+            # ONE source of actuators. With an actuator file, SO runs on the
+            # muscles-only model that so_actuators.plan() gives -- the same model
+            # the JRA uses. From 3.1.0 to 3.3.3 the model was passed as it is:
+            # OpenSim then kept the MODEL's actuator wherever a name was in both
+            # and ignored the file (reserve size, control bounds), with no warning.
+            _so_model, _so_act = self.model_dir, actuators_abs
+            if actuators_abs:
+                from bioscout.simulate import so_actuators as _soa_m
+                _so_model, _so_act, _so_note = _soa_m.plan(self.model_dir, actuators_abs)
+                self._log(f'[SO] actuators: {_so_note} -> model {os.path.basename(_so_model)}',
+                          terminal=True)
+            _os.run_so(osim_modelPath=_so_model,
                     ik_output=ik_abs,
                     grf_xml=grf_abs,
                     setup_xml=setup_so_abs,
-                    actuators=actuators_abs,
+                    actuators=_so_act,
                     resultsDir=so_results_dir)
             
         except Exception as e:
@@ -5423,6 +5434,13 @@ class Analyse:
         out = {}
         for t in types:
             if t == "ceinms":
+                if not getattr(self, "jra_forces_ceinms", None):   # 3.3.18: contrib alone on a trial whose settings never
+                    import glob as _gl                               # recorded the execution -> the iteration's gamma, else the only one
+                    _g = ((getattr(self, "ceinms_cfg", None) or {}).get("execution") or {}).get("gamma") if isinstance(getattr(self, "ceinms_cfg", None), dict) else None
+                    _ex = sorted(_gl.glob(os.path.join(self.path, "muscle_forces", "ceinms", "Execution*", "MuscleForces.sto")))
+                    _pick = [p for p in _ex if _g is not None and f"_g{_g:g}" + os.sep in p] or [p for p in _ex if "_g30" + os.sep in p] or (_ex if len(_ex) == 1 else [])
+                    if _pick:
+                        self.jra_forces_ceinms = os.path.relpath(_pick[0], self.path)
                 # The CEINMS forces MUST carry the SO residual/reserve/GRF columns
                 # or every run is unbalanced (~100x) and identical -- the same trap
                 # run_jra_ceinms refuses on.

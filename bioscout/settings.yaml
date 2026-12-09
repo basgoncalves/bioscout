@@ -1,5 +1,4 @@
-# bioscout settings -- edit here (or `bioscout settings set NAME VALUE`).
-# A shell environment variable of the same meaning wins over this file.
+# see documentation in https://github.com/basgoncalves/bioscout/blob/main/docs/guide/yaml-files.md#settings
 
 # print every step's full output live in the terminal, not only to the log (one run: --verbose / -v)
 log_terminal: false
@@ -27,6 +26,15 @@ log_run_gap: 60
 
 # parallel OpenSim JRA runs for the JRA contributions (at most CPUs - 1)   [BIOSCOUT_JCF_JOBS]
 contributions_jobs: 8
+
+# memory guard for parallel runs: the JRA contributions start only as many workers as the free memory allows (and wait, up to 30 min, when there is none), so two or three bioscout runs side by side cannot fill the memory   [BIOSCOUT_MEM_GUARD]
+memory_guard: true
+
+# memory guard: GB one parallel JRA worker is taken to need   [BIOSCOUT_WORKER_GB]
+worker_memory_gb: 3
+
+# memory guard: GB always left free (VS Code, browser, other runs)   [BIOSCOUT_MEM_RESERVE_GB]
+memory_reserve_gb: 8
 
 # JRA contributions: opensim = one OpenSim JointReaction per muscle group (~4-5 min a trial) | pyosim = every group from one pure-Python pass (~2 s; wraps + Ligaments; total JCF within ~0.05 BW of OpenSim, group split differs for muscles that do not cross the joint)   [BIOSCOUT_CONTRIB_ENGINE]
 contributions_engine: "opensim"

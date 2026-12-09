@@ -1,16 +1,4 @@
-# session.yaml -- one recording session (this one is a working example).
-# The template: OrthoLoad subject H1L, a static trial and one level-walking trial
-# with markers, force plates and the MEASURED hip contact force (invivo_jcf.mot);
-# see SOURCE.md for the source and how to cite it.
-#
-# Start your own session: copy this folder to simulations/<subject>/<session>/
-# (no leading "_" -- that hides it from bioscout), put your .c3d files in
-# 1_c3dfiles/, delete 2_experimental/, and edit the fields below -- or let
-# `bioscout session new <session folder>` write a session.yaml from the c3d files.
-#
-# Try the pipeline on the template itself (it is hidden from PROJECT.sessions()):
-#   s = bs.Session(r"<project>/simulations/_template/session_01")
-#   s.iteration("gpk").scale_model(); s.iteration("gpk").run(do_so=True)
+# see documentation in https://github.com/basgoncalves/bioscout/blob/main/docs/guide/yaml-files.md#session-yaml
 project_dir: ../../..                # relative to this file
 body_mass: 77.498
 instrumented_side: l

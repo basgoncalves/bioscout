@@ -1,27 +1,4 @@
-# Which instants of a movement the figures show, per task -- the SHIPPED
-# defaults. Edit here for every project, or override per project under
-# `events:` in project.yaml, or per session under `events:` in session.yaml
-# (most specific wins; an event set to `null` is removed; a task not listed
-# here falls back to `_default`).
-#
-# One event:
-#   signal:     a column of the IK .mot (hip_flexion_{side}, knee_angle_{side},
-#               pelvis_ty ...), knee_flexion_{side} (flexion-positive whatever
-#               the model's sign convention), or grf_vertical_{side} /
-#               grf_anterior_{side}; {side} is the analysed leg. Angles in deg.
-#   derivative: 0 (default) the signal, 1 its velocity, 2 its acceleration
-#   smooth_ms:  moving-average width before differentiating (default 0)
-#   function:   max | min | first_local_max | last_local_max | start | end
-#   phase:      swing | stance | cycle (running, cut)   descent | hold |
-#               concentric | cycle (squats) -- from movement_detection.yaml
-#   window:     [from, to] as fractions of the phase (default [0, 1])
-#   optional:   true = silently absent when the data has no such instant
-#   letter:     the superscript on the figure;  label: what the key says
-#   landmark:   tibia | calcn -- which body the pose is aligned on (the
-#               swing knee, or the foot on the plate); default by phase.
-#
-# Task names are the movement detector's: running, cut, single_leg_squat,
-# squat, ...
+# see documentation in https://github.com/basgoncalves/bioscout/blob/main/docs/guide/yaml-files.md#events
 
 running:
   hip drive:

@@ -15,6 +15,79 @@ All notable changes to BioScout are documented here.
 
 
 
+## 3.4.0 — 2026-12-09
+
+> First release after 3.3.1. The working versions 3.3.2–3.3.20 were never committed or released; their changes are listed below under the number they had. Simulation logs written between 7 and 9 Dec 2026 carry those working numbers (3.3.4–3.3.20) and belong to this release line.
+
+#### (was 3.3.20, 2026-12-09)
+- mewtwo writes _MuscleMoments_<dof>.sto (muscle force x moment arm, leg DOFs) next to its SO, as OpenSim does: muscle contributions to the joint moments.
+
+#### (was 3.3.19, 2026-12-09)
+- pyosim SO: optional EMG tracking (emg={muscle: (t, envelope)}, emg_weight): cost + w * sum (a - e)^2, moments still exact (EMG-assisted SO, not CEINMS). mewtwo.run passes emg / emg_weight; `bioscout simulate mewtwo --emg <w>` writes <trial>/mewtwo_emg/ (iteration emg_map, emg_filtered_normalised.mot), plus --iteration / --trial filters. bioscout_web py/pyosim must be synced (tools/sync_pyosim.py).
+
+#### (was 3.3.18, 2026-12-09)
+- simulate contrib: only the missing solver is run (SO contributions were redone every time a CEINMS one was missing); CEINMS contributions find the execution (iteration gamma, else g30) when the trial settings never recorded jra_forces_ceinms ("Analyse object has no attribute jra_forces_ceinms").
+
+#### (was 3.3.17, 2026-12-08)
+- new `bioscout simulate mewtwo <project>`: mewtwo for every OpenSim iteration x trial of every session in <project>/simulations, into <trial>/mewtwo/, timed (results/mewtwo/sims_timing.csv, STATUS_sims.md); --dry-run, --only, --replace.
+
+#### (was 3.3.16, 2026-12-08)
+- simulate contrib: a trial with contributions/so.sto but none for CEINMS counted as done; now every solver with results (SO forces, jra_ceinms.sto) gets its contributions.
+
+#### (was 3.3.15, 2026-12-08)
+- sensitivity: --setup is also found relative to the current folder (not only the project and its setupFiles/).
+
+#### (was 3.3.14, 2026-12-08)
+- results compare pipelines: 4th pipeline "pyosim + SO" (pyosim static optimisation + JRA on the pyosim IK/ID/MA of the mew run, mewtwo reserves); written to <out>/pyosim_so/, in the table, curves and times.
+
+#### (was 3.3.13, 2026-12-08)
+
+- `bioscout live`: the top bar stays put when the page scrolls; the session controls and the "running now" panel stick below it.
+
+#### (was 3.3.12, 2026-12-08)
+
+- `bioscout live`: a "running now" card reads project · subject · session · iteration · trial · method. Clicking it also switches the page to that method (SO, CEINMS, MEW, CMC, Moco).
+
+#### (was 3.3.11, 2026-12-08)
+
+- `bioscout live`: below the table, 3D view | JCF | joint kinematics | joint moments, the three plot columns in one scroll box. A "running now" card shows only the red dot and iteration · trial; clicking it shows just that iteration and trial.
+
+#### (was 3.3.10, 2026-12-08)
+
+- Session summary table: the column "act." is now "actuators ⓘ". Hover it to see every SO actuator set; the list under the table is gone. The table height can be dragged at its bottom-right corner; on the live page it starts at about 10 rows.
+
+#### (was 3.3.9, 2026-12-08)
+
+- `bioscout live`: the summary table spans the page on top (about 10 rows, scrolls); below it sit the 3D view, then joint kinematics and moments, then the JCF plots.
+
+#### (was 3.3.8, 2026-12-08)
+
+- Memory guard (settings `memory_guard`, `worker_memory_gb`, `memory_reserve_gb`): the parallel JRA contributions start only as many workers as the free memory allows, and wait up to 30 min when there is none. Several bioscout runs side by side no longer fill the memory.
+
+#### (was 3.3.7, 2026-12-08)
+
+- `bioscout live`: a command whose process is gone (crash, closed terminal) drops off the running list at once, instead of after 2 h.
+
+#### (was 3.3.6, 2026-12-08)
+
+- `bioscout live`: a left panel lists every bioscout command running now (iteration, trial, step, session, trial count, run time, time since its last step, pid and command line). Click an entry to open that session.
+
+#### (was 3.3.5, 2026-12-08)
+
+### Fixed
+- **mewtwo read no markers from a c3d with Vicon subject prefixes** (`Athlete_3:RASI`, `Bar:BL`): the labels are now
+  stripped to the part after the last `:`, as the c3d export does. IK stopped with "0 task markers are both in the model and the .trc".
+
+#### (was 3.3.4, 2026-12-07)
+
+### Fixed
+- **SO ignored the `so_actuators` file when the model carried actuators of the same name** (3.1.0 to 3.3.3).
+  `Trial.run_so` passed the model as it is plus the file; OpenSim kept the model's actuators, so reserve sizes
+  (file or dict rule) and control bounds from the file were not applied, without a warning. SO now runs on the
+  muscles-only model from `so_actuators.plan()` (the model the JRA already used); also in `so --sensitivity` and
+  the lab SO tool. `simulate/opensim.py: run_so` raises if a name is in both the model and the file.
+  **Re-run SO + JRA** for every iteration with `so_actuators` whose scaled model still has actuators.
+
 ## 3.3.1 — 2026-11-26
 
 ### Added

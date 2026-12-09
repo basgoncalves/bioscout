@@ -360,6 +360,8 @@ def run_tool(job_dir, tool):
         setup = dropped(job_dir, "so", "so_setup") or template("setup_SO.xml")
         local = os.path.join(out, "setup_SO.xml")
         shutil.copy2(setup, local)
+        from bioscout.simulate import so_actuators as _soa      # muscles-only model when the file also has the actuators
+        model, act, _ = _soa.plan(model, act)
         O.run_so(osim_modelPath=model, ik_output=ik, grf_xml=xml, setup_xml=local, actuators=act, resultsDir=out)
         if str(opts.get("jra", "1")) == "1":
             forces = output_of(job_dir, "so", "*StaticOptimization_force.sto")

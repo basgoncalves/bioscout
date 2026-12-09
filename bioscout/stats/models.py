@@ -208,12 +208,34 @@ def contrasts(df, outcome, factors, base, groups=None):
 
 
 def _unit(o):
-    return "BW" if o.endswith("_BW") else ("N·m" if o.endswith("_Nm") else "")
+    return "BW" if o.endswith("_BW") else ("N·m" if o.endswith("_Nm") else ("%" if o.endswith("_pct") else ""))
+
+
+#: which per-metric figure (figures/<step>/<n>_*.png) a column sums up
+_FIG = {"moment_rmse_Nm": "1 moments", "id_rmse_Nm": "1 moments", "peak_reserve_pct": "2 reserves", "emg_rmse": "3 activations",
+        "force_rank_rho": "4 forces", "invivo_rmse_BW": "5 JCF", "invivo_peak_error_BW": "5 JCF", "peak_change_pct": "5 JCF"}
 
 
 def _nice(o):
+    f = _FIG.get(o) or ("5 JCF" if o.endswith("_peak_BW") else None)
+    return (f"[{f}] " if f else "") + _nice0(o)
+
+
+def _nice0(o):
     u = _unit(o)
-    return o[: -len("_BW") if o.endswith("_BW") else (-len("_Nm") if o.endswith("_Nm") else None)].replace("_", " ") + (f" ({u})" if u else "")
+    if o == "peak_reserve_pct":
+        return "peak reserve (% of the DoF's ID range)"
+    if o == "moment_rmse_Nm":
+        return "muscle moments vs ID, RMSE (N·m)"
+    if o == "emg_rmse":
+        return "activation vs EMG, RMSE"
+    if o == "force_rank_rho":
+        return "muscle force rank vs baseline (Spearman ρ)"
+    if o == "peak_change_pct":
+        return "peak contact force vs baseline (%)"
+    if o.endswith("_peak_BW"):
+        return f"peak {o[:-len('_peak_BW')].replace('_', ' ')} contact force (BW)"
+    return o[: -len("_BW") if o.endswith("_BW") else (-len("_Nm") if o.endswith("_Nm") else (-len("_pct") if o.endswith("_pct") else None))].replace("_", " ") + (f" ({u})" if u else "")
 
 
 def _absolute_column(ax, df, o, base, ypos, groups, reference):
@@ -252,13 +274,18 @@ def _absolute_column(ax, df, o, base, ypos, groups, reference):
         ax.plot([m], [y0], "o", ms=5.5, color=col)
 
     for (f, lv), y0 in ypos.items():
-        m = (d[f] == lv).to_numpy().copy()
+        if f in ref and str(lv) == str(ref[f]):                  # the baseline row: the baseline run(s) only
+            draw(d.loc[isb, o].to_numpy(float), y0, "#1f4fbf"); continue
+        m = (d[f].astype(str) == str(lv)).to_numpy().copy()
         for g in facs:
             if g != f and g in ref and not (f == "tendon_stiffness" and g == "tendon"):
                 m &= (d[g] == ref[g]).to_numpy()
         draw(d.loc[m, o].to_numpy(float), y0, "#1f4fbf")
-    ax.set_title(_nice(o), fontsize=10); ax.set_xlabel(f"{_unit(o) or 'value'} (mean, 95 % CI)")
-    ax.tick_params(axis="x", labelsize=8); ax.legend(fontsize=6.5, frameon=False, loc="lower right")
+    ax.set_title("absolute: " + _nice(o), fontsize=10, color="#1f4fbf")
+    ax.set_xlabel(f"absolute value ({_unit(o) or '%'}; mean, 95 % CI)", color="#1f4fbf")
+    ax.tick_params(axis="x", labelsize=8)
+    if reference is not None and len(reference) or len(bv):
+        ax.legend(fontsize=6.5, frameon=False, loc="lower right")
 
 
 def effects_report(df, outcomes, factors, out_dir, name="sensitivity_model", interactions=True, title="", csv_dir=None,
@@ -267,7 +294,7 @@ def effects_report(df, outcomes, factors, out_dir, name="sensitivity_model", int
     (contrasts) -> <name>.csv (+ <name>_contrasts.csv) and <name>.png, in the style of a main-effects forest plot:
     one row per contrast, change in %, 95 % CI on a grid, red = p < 0.05; per setting its p and partial eta^2.
     ``base``: {setting: baseline value} (default: the row with kind == "baseline").
-    ``absolute``: an outcome drawn as a first column of absolute values (each row's run: mean over ``groups``, 95 % CI,
+    ``absolute``: an outcome (or a list of them) drawn as first column(s) of absolute values (each row's run: mean over ``groups``, 95 % CI,
     each group a small dot; the baseline value dotted). ``reference``: values (one per group) drawn in that column as
     their mean (line) and range (grey band), e.g. the in vivo peak. ``units``: the change columns in the outcome's own
     units instead of % of its mean. -> the files written."""
@@ -307,24 +334,27 @@ def effects_report(df, outcomes, factors, out_dir, name="sensitivity_model", int
     outs = list(dict.fromkeys(C["outcome"]))
     facs = list(dict.fromkeys(C["factor"]))
     labels, ypos, heads, yy = [], {}, [], 0.0                     # rows top to bottom: a header per setting, its contrasts
-    for f in facs:
+    srt = lambda v: (_num(v) is None, _num(v) if _num(v) is not None else str(v))                  # noqa: E731
+    for f in facs:                                               # every value of the setting, the baseline among them
         heads.append((yy, f)); yy += 1
-        for lv, rf in C[C.factor == f][["level", "ref"]].drop_duplicates().itertuples(index=False):
-            ypos[(f, lv)] = yy; labels.append((yy, f"{lv} vs {rf}")); yy += 1
+        rf = str(C[C.factor == f]["ref"].iloc[0])
+        for lv in sorted(set(C[C.factor == f]["level"].astype(str)) | {rf}, key=srt):
+            ypos[(f, lv)] = yy; labels.append((yy, f"{lv} (baseline)" if lv == rf else lv)); yy += 1
         yy += 0.4
     grid = C["p"].notna().any()
-    absol = absolute if (absolute and absolute in df and base is not None) else None
-    ncol = len(outs) + (1 if absol else 0)
+    absol = [a for a in ([absolute] if isinstance(absolute, str) else list(absolute or []))
+             if a in df and df[a].notna().any()] if base is not None else []
+    ncol = len(outs) + len(absol)
     fig, axs = plt.subplots(1, ncol, figsize=((4.4 if grid else 3.1) * ncol + 2.6, 0.27 * yy + 1.4), sharey=True,
                             squeeze=False, gridspec_kw={"wspace": 0.55 if grid else 0.15})
-    if absol:
-        _absolute_column(axs[0][0], df, absol, base, ypos, groups, reference)
-    for ax, o in zip(axs[0][(1 if absol else 0):], outs):
+    for k, a in enumerate(absol):                                # reference (in vivo) only on the contact force
+        _absolute_column(axs[0][k], df, a, base, ypos, groups, reference if (a.endswith("_peak_BW") and not a.startswith(("knee", "ankle"))) else None)
+    for ax, o in zip(axs[0][len(absol):], outs):
         c = C[C.outcome == o]
         for r in c.itertuples():
             y0 = ypos[(r.factor, r.level)]
             sig = np.isfinite(r.p) and r.p < 0.05
-            col = "#c8102e" if sig else ("#1f4fbf" if not grid else "#888888")
+            col = "#c8102e" if (sig or not grid) else "#888888"
             v, vlo, vhi = (r.estimate, r.lo, r.hi) if units else (r.pct, r.pct_lo, r.pct_hi)
             if np.isfinite(vlo):
                 ax.plot([vlo, vhi], [y0, y0], color=col, lw=1.6)
@@ -340,8 +370,12 @@ def effects_report(df, outcomes, factors, out_dir, name="sensitivity_model", int
                 txt = f"η² {eta.iloc[0]:.2f}" + (f", p {'< 0.001' if pf.iloc[0] < 0.001 else '= ' + format(pf.iloc[0], '.3f')}" if np.isfinite(pf.iloc[0]) else "")
             ax.text(1.03, y0, txt, transform=ax.get_yaxis_transform(), ha="left", va="center", fontsize=6.5, color="#444",
                     clip_on=False)
+        for (f, lv), y0 in ypos.items():                         # the baseline row: no change by definition
+            if not len(c[(c.factor == f) & (c.level.astype(str) == lv)]):
+                ax.plot([0], [y0], "o", mfc="none", mec="#c8102e", ms=5)
         ax.axvline(0, color="#999", lw=0.8)
-        ax.set_title(_nice(o), fontsize=10); ax.set_xlabel(f"change ({_unit(o)})" if units else "change (%)")
+        ax.set_title("change: " + _nice(o), fontsize=10, color="#c8102e")
+        ax.set_xlabel(f"change vs baseline ({_unit(o)})" if units else "change vs baseline (% of the mean)", color="#c8102e")
         ax.tick_params(axis="x", labelsize=8)
     ax0 = axs[0][0]
     ax0.set_yticks([y for y, _ in labels] + [y for y, _ in heads])

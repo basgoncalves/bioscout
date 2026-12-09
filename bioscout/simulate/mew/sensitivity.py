@@ -38,7 +38,10 @@ import numpy as np
 from .setup_xml import DEFAULTS, WEIGHTS
 
 PARAMS = ("alpha", "beta", "gamma", "delta", "zeta", "effort", "passive", "max_reserve", "tendon_stiffness",
-          "rho", "zeta_hip", "zeta_knee", "zeta_ankle")
+          "rho", "zeta_hip", "zeta_knee", "zeta_ankle", "emg_filter")
+#: emg_filter (an input, not a solver weight): low-pass (Hz) of the EMG envelope the EMG-tracking term uses, made from
+#: the trial's emg.mot; 0 = the trial's own emg_filtered_normalised.mot. Its runs track EMG (gamma 0 -> EMG_GAMMA).
+EMG_GAMMA = 30.0
 MODES = ("one_at_a_time", "grid", "both")
 #: what is kept of each run (the rest of a mew run's outputs is removed: hundreds of runs)
 KEEP = ("setup_mew.xml", "MuscleForces.sto", "Activations.sto", "Reserves.sto", "JRA_ReactionLoads.sto",
@@ -176,7 +179,8 @@ def tag(s):
             + ("" if str(s.get("tendon_stiffness", "rigid")) == "rigid" else          # rigid keeps the old folder names
                "_tc" + (f"_k{_num(s['tendon_stiffness'])}" if float(s["tendon_stiffness"]) != 1.0 else ""))
             + "".join(f"_{c}{_num(s.get(k, 1.0))}" for k, c in (("rho", "q"), ("zeta_hip", "zh"), ("zeta_knee", "zk"), ("zeta_ankle", "za"))
-                      if float(s.get(k, 1.0)) != 1.0))                    # only when not 1: old folder names stay
+                      if float(s.get(k, 1.0)) != 1.0)                     # only when not 1: old folder names stay
+            + (f"_ef{_num(s['emg_filter'])}" if float(s.get("emg_filter") or 0) else ""))
 
 
 def designs(base, spec):
@@ -184,13 +188,15 @@ def designs(base, spec):
     base = dict(base or {})
     if "tendon" in base:                                  # (tendon, stiffness) of a read setup -> the one setting
         base["tendon_stiffness"] = "rigid" if str(base.pop("tendon")).lower() == "rigid" else float(base.get("tendon_stiffness") or 1.0)
-    base = {**DEFAULTS, **{k: v for k, v in base.items() if k in DEFAULTS}}
+    base = {**DEFAULTS, **{k: v for k, v in base.items() if k in DEFAULTS}, "emg_filter": float(base.get("emg_filter") or 0)}
     out, seen = [], set()
 
     def add(s, kind):
         # each form has its own weight: alpha only without reserves, rho only with them -> the other is
         # held at its default, so a value of it that cannot act gives no run (it would repeat another one)
         s = dict(s)
+        if float(s.get("emg_filter") or 0) and not float(s.get("gamma") or 0):
+            s["gamma"] = EMG_GAMMA                        # an EMG filter only acts where EMG is tracked
         if s.get("max_reserve"):
             s["alpha"] = DEFAULTS["alpha"]
         else:
@@ -217,6 +223,10 @@ def _one(job):
     trial_dir, model, mass, sub, s, keep = job
     from .pipeline import analyse_trial
     try:
+        ef = float(s.get("emg_filter") or 0)
+        os.environ.pop("BIOSCOUT_MEW_EMG", None)
+        if ef:                                                   # this run's EMG envelope (read by discover_trial)
+            os.environ["BIOSCOUT_MEW_EMG"] = emg_envelope_file(trial_dir, ef)
         o = analyse_trial(trial_dir, model, mass=mass, jcf=True, plot=False, compare=False, verbose=False,
                           out_name=sub[0], out_subdir=sub[1],
                           weights={k: s[k] for k in WEIGHTS}, effort=s["effort"], passive=s["passive"],
@@ -232,6 +242,38 @@ def _one(job):
         return os.path.basename(d), o.get("jcf_error")
     except Exception as e:                                       # noqa: BLE001
         return tag(s), f"{type(e).__name__}: {e}"
+
+
+def emg_envelope_file(trial_dir, cutoff):
+    """<session>/2_experimental/<trial>/emg_lp<cutoff>.mot: |emg.mot - mean| low-passed at ``cutoff`` Hz (4th-order zero
+    lag), each channel scaled to the peak of the trial's own emg_filtered_normalised.mot, so only the filtering changes
+    and the normalisation stays. emg.mot is stored at the motion rate here, so the band-pass of a raw EMG cannot be
+    redone: this varies the envelope's low-pass only. -> the file (made once)."""
+    from scipy.signal import butter, filtfilt
+    from .bioscout_adapter import experimental_dir
+    exp = experimental_dir(trial_dir)
+    raw, ref = os.path.join(exp, "emg.mot"), os.path.join(exp, "emg_filtered_normalised.mot")
+    out = os.path.join(exp, f"emg_lp{_num(cutoff)}.mot")
+    if os.path.isfile(out):
+        return out
+    rc, R = _read_sto(raw)
+    fc, F = _read_sto(ref)
+    t = R[:, rc.index("time")]
+    fs = 1.0 / float(np.median(np.diff(t)))
+    if cutoff >= 0.5 * fs:
+        raise ValueError(f"emg_filter {cutoff:g} Hz is not below the EMG file's Nyquist frequency ({0.5 * fs:.0f} Hz)")
+    b, a = butter(2, cutoff / (0.5 * fs))
+    cols, data = ["time"], [t]
+    for k, c in enumerate(rc):
+        if c == "time":
+            continue
+        e = filtfilt(b, a, np.abs(R[:, k] - R[:, k].mean()))
+        e = np.maximum(e, 0)
+        pk = float(F[:, fc.index(c)].max()) if c in fc else 1.0
+        cols.append(c); data.append(e * (pk / e.max() if e.max() > 0 else 0))
+    from bioscout.pyosim.io import write_mot
+    write_mot(out, cols, np.column_stack(data), name=f"EMG envelope, low-pass {cutoff:g} Hz", degrees=False)
+    return out
 
 
 def _read_sto(path):

@@ -32,6 +32,7 @@ TRAPS
 from __future__ import annotations
 
 import os
+import time
 import re
 import shutil
 
@@ -40,6 +41,33 @@ import pandas as pd
 
 
 # ----------------------------------------------------------------- .sto io --
+
+
+def _memory_jobs(n_jobs, log=print):
+    """Cap the parallel JRA workers by the free memory, so several bioscout runs side by side cannot fill it.
+    Each worker is taken to need ``worker_memory_gb``; ``memory_reserve_gb`` stays free for everything else.
+    With less than one worker's room free, wait (up to 30 min) for another run to give memory back."""
+    if os.environ.get("BIOSCOUT_MEM_GUARD", "true").strip().lower() in ("0", "false", "no", "off"):
+        return n_jobs
+    try:
+        import psutil
+    except ImportError:
+        return n_jobs
+    per = float(os.environ.get("BIOSCOUT_WORKER_GB", "3")) * 2 ** 30
+    keep = float(os.environ.get("BIOSCOUT_MEM_RESERVE_GB", "8")) * 2 ** 30
+    t0, said = time.time(), False
+    while True:
+        avail = psutil.virtual_memory().available
+        fit = int((avail - keep) // per)
+        if fit >= 1 or time.time() - t0 > 1800:
+            n = max(1, min(n_jobs, fit))
+            if n < n_jobs:
+                log(f"[contrib] memory guard: {avail / 2 ** 30:.0f} GB free -> {n} parallel JRA runs instead of {n_jobs}")
+            return n
+        if not said:
+            log(f"[contrib] memory guard: only {avail / 2 ** 30:.0f} GB free -- waiting for memory (another run?)")
+            said = True
+        time.sleep(20)
 
 def _jra_engine():
     """OpenSim's run_jra, or pyosim's for iterations with ``engine: pyosim``. Read from
@@ -305,6 +333,7 @@ def decompose(model_path, ik_file, grf_xml, forces_file, out_dir, jra_columns,
     if n_jobs is None:
         n_jobs = max(1, min((os.cpu_count() or 2) - 1,
                             int(os.environ.get("BIOSCOUT_JCF_JOBS", "8"))))
+    n_jobs = _memory_jobs(n_jobs, log)       # memory guard (settings memory_guard / worker_memory_gb / memory_reserve_gb)
     _eng = _jra_engine()
     # user setting contributions_engine (BIOSCOUT_CONTRIB_ENGINE, 2026-11-27): pyosim computes every
     # muscle set from ONE pass even on an OpenSim iteration (~seconds instead of 58 JointReaction runs).

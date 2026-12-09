@@ -27,8 +27,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-PARAMS = ("cop_ap", "cop_ml", "grf_filter", "kin_filter")
-DEFAULTS = {"cop_ap": 0.0, "cop_ml": 0.0, "grf_filter": 0.0, "kin_filter": 6.0}
+PARAMS = ("cop_ap", "cop_ml", "grf_filter", "kin_filter", "fmax")
+DEFAULTS = {"cop_ap": 0.0, "cop_ml": 0.0, "grf_filter": 0.0, "kin_filter": 6.0, "fmax": "model"}   # fmax: as the SO sweep
 MODES = ("one_at_a_time", "grid", "both")
 JRA_NAME = "jra_so.sto"
 ID_NAME = "inverse_dynamics.sto"
@@ -44,7 +44,7 @@ def read_setup(path):
     for k, v in (b or {}).items():
         if k not in PARAMS:
             raise ValueError(f"{path}: unknown ID setting {k!r}; known: {', '.join(PARAMS)}")
-        base[k] = float(v)
+        base[k] = str(v).strip().lower() if k == "fmax" else float(v)
     if not vals:
         raise ValueError(f"{path}: id: has no values")
     bad = [k for k in vals if k not in PARAMS]
@@ -52,7 +52,7 @@ def read_setup(path):
         raise ValueError(f"{path}: unknown ID sensitivity setting(s) {bad}; known: {', '.join(PARAMS)}")
     if mode not in MODES:
         raise ValueError(f"{path}: mode must be one of {', '.join(MODES)}")
-    return base, {"mode": mode, "values": {k: [float(x) for x in (v if isinstance(v, (list, tuple)) else [v])]
+    return base, {"mode": mode, "values": {k: [(str(x).strip().lower() if k == "fmax" else float(x)) for x in (v if isinstance(v, (list, tuple)) else [v])]
                                            for k, v in vals.items()}}
 
 
@@ -61,7 +61,8 @@ def _num(v):
 
 
 def tag(s):
-    return f"ap{_num(s['cop_ap'])}_ml{_num(s['cop_ml'])}_gf{_num(s['grf_filter'])}_kf{_num(s['kin_filter'])}"
+    return (f"ap{_num(s['cop_ap'])}_ml{_num(s['cop_ml'])}_gf{_num(s['grf_filter'])}_kf{_num(s['kin_filter'])}"
+            + ("" if s.get("fmax", "model") == "model" else "_" + {"scaled": "x1", "handsfield": "hf"}[s["fmax"]]))
 
 
 def designs(base, spec):
@@ -171,7 +172,8 @@ def _one(job):
                        lowpass=kin)
         if not os.path.isfile(idsto):
             return os.path.basename(d), "inverse dynamics wrote no result"
-        so = {**_sos.DEFAULTS, "reserve": float(act_spec.get("default", _sos.DEFAULTS["reserve"])), "filter": kin}
+        so = {**_sos.DEFAULTS, "reserve": (None if "file" in act_spec else float(act_spec.get("default", _sos.DEFAULTS["reserve"]))),
+              "filter": kin}                                     # a fixed actuators file is kept as it is
         return _sos._one((d, model, ik, idsto, grf, dict(act_spec), jsrc, so, engine))
     except Exception as e:                                       # noqa: BLE001
         return os.path.basename(d), f"{type(e).__name__}: {e}"
@@ -200,8 +202,11 @@ def run_trial(itr, tn, setup, jobs=1, replace=False, log=print):
         if not os.path.isfile(p):
             raise FileNotFoundError(f"id sensitivity: {what} not found ({p}); run exbiomec first")
     act_spec = getattr(t, "so_actuators", None)
-    if not isinstance(act_spec, dict):
-        raise ValueError("id sensitivity needs the iteration's so_actuators as a rule (a mapping with `default:`) in session.yaml")
+    if not isinstance(act_spec, dict):                           # a fixed actuators file (2026-12-07)
+        f = ab(getattr(t, "actuators_so", "") or "")
+        if not os.path.isfile(f):
+            raise ValueError("id sensitivity needs the iteration's so_actuators (a rule with `default:`, or an actuators file)")
+        act_spec = {"file": f}
     jsrc = ab(t.setup_jra) if getattr(t, "setup_jra", None) else None
     if not (jsrc and os.path.isfile(jsrc)):
         jsrc = os.path.join(str(getattr(t, "setup_dir", "")), "setup_JRA.xml")
@@ -216,7 +221,9 @@ def run_trial(itr, tn, setup, jobs=1, replace=False, log=print):
     todo = [s for s, _ in runs if replace or not os.path.isfile(os.path.join(sens, tag(s), JRA_NAME))]
     log(f"  [ID sensitivity] {tn} ({engine}): {len(runs)} runs ({spec['mode']}; "
         + ", ".join(f"{k} x{len(v)}" for k, v in spec["values"].items()) + f"), {len(todo)} to do, jobs={jobs}")
-    job_list = [(os.path.join(sens, tag(s)), model, ik, grf, dict(act_spec), jsrc, s, engine) for s in todo]
+    from bioscout.simulate.so_sensitivity import fmax_model
+    fm = {f: fmax_model(model, f, sens, t.path, log) for f in {s.get("fmax", "model") for s in todo}}
+    job_list = [(os.path.join(sens, tag(s)), fm[s.get("fmax", "model")], ik, grf, dict(act_spec), jsrc, s, engine) for s in todo]
     errors = {}
 
     def done(n, tg, err):

@@ -505,3 +505,23 @@ def build_from_spec(spec, model_path, id_sto, out_xml, t0=None, t1=None, floor=1
     ET.indent(doc, "   ")
     ET.ElementTree(doc).write(out_xml, encoding="UTF-8", xml_declaration=True)
     return rows
+
+
+def write_for_run(spec, model_path, id_sto, out_xml, t0=None, t1=None, reserve=None):
+    """The actuator file of one sensitivity run (2026-12-07). ``spec``: the iteration's so_actuators rule (a dict:
+    built with ``default`` = reserve), or {"file": <actuators_so.xml>} (a fixed file: copied; with ``reserve`` every
+    ``*_reserve`` CoordinateActuator's optimal force set to it). -> out_xml."""
+    import shutil
+    import xml.etree.ElementTree as ET
+    if isinstance(spec, dict) and "file" in spec:
+        shutil.copyfile(spec["file"], out_xml)
+        if reserve is not None:
+            tree = ET.parse(out_xml)
+            for e in tree.getroot().iter("CoordinateActuator"):
+                if str(e.get("name", "")).endswith("_reserve") and e.find("optimal_force") is not None:
+                    e.find("optimal_force").text = f"{float(reserve):g}"
+            tree.write(out_xml, encoding="UTF-8", xml_declaration=True)
+        return out_xml
+    build_from_spec({**dict(spec), **({"default": float(reserve)} if reserve is not None else {})},
+                    model_path, id_sto, out_xml, t0, t1)
+    return out_xml

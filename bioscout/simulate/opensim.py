@@ -2112,6 +2112,17 @@ def run_so(osim_modelPath=None, ik_output=None, grf_xml=None,
     so_analyze_tool.setExternalLoadsFileName(os.path.relpath(grf_xml, start=os.path.dirname(setup_xml)))
     so_analyze_tool.setReplaceForceSet(False)
     if actuators:
+        # Never both: OpenSim keeps the model's actuator where a name is in the
+        # model AND the file, so the file would be ignored without a word.
+        from bioscout.simulate import so_actuators as _soa
+        _both = sorted(set(_soa.actuator_names(osim_modelPath)) & set(_soa.actuator_names(actuators)))
+        if _both:
+            raise RuntimeError(
+                f"[SO ERROR] {len(_both)} actuator(s) are in the model AND in the actuator file "
+                f"({', '.join(_both[:4])}{', ...' if len(_both) > 4 else ''}); OpenSim would keep the "
+                f"model's and ignore the file.\n  model: {osim_modelPath}\n  file : {actuators}\n"
+                "Run SO on the muscles-only model: so_actuators.plan(model, file)[0] "
+                "(Trial.run_so does this), or strip the model (so_actuators.strip_in_place).")
         so_analyze_tool.getForceSetFiles().append(
             os.path.relpath(actuators, start=os.path.dirname(setup_xml)))
 

@@ -51,8 +51,17 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-PARAMS = ("reserve", "exponent", "physiology", "strength", "filter")
-DEFAULTS = {"reserve": 1.0, "exponent": 2.0, "physiology": True, "strength": 1.0, "filter": 6.0}
+PARAMS = ("reserve", "exponent", "physiology", "strength", "filter", "calibrated", "fmax")
+DEFAULTS = {"reserve": 1.0, "exponent": 2.0, "physiology": True, "strength": 1.0, "filter": 6.0, "calibrated": False,
+            "fmax": "model"}
+#: fmax: where the max isometric forces start from (2026-12-07), before strength multiplies them --
+#:   model       the iteration's SO model as it is (with its mvic_scaling, e.g. scaled_mvicx3.00.osim)
+#:   scaled      the scaled model, mvic_scaling ignored (x1: the generic forces, as ScaleTool leaves them)
+#:   handsfield  the scaled model with every force x Handsfield (2014) volume ratio / Lopt ratio for the session's
+#:               body mass and height (bioscout.model.scale_muscle_forces)
+#: calibrated: true = the muscles of the iteration's CEINMS calibration (<iteration>/ceinms_calibration/
+#: subjectCalibrated.xml: max isometric force x strength coefficient, optimal fibre and tendon slack lengths) in
+#: place of the scaled model's (2026-12-07, reviewer control "SO with the calibrated parameters").
 MODES = ("one_at_a_time", "grid", "both")
 SO_FORCE = "StaticOptimization_force.sto"
 JRA_NAME = "jra_so.sto"
@@ -60,7 +69,11 @@ JRA_NAME = "jra_so.sto"
 
 def _parse(k, s):
     s = s.strip().lower()
-    return (s in ("true", "1", "yes")) if k == "physiology" else float(s)
+    if k == "fmax":
+        if s not in ("model", "scaled", "handsfield"):
+            raise ValueError(f"SO sensitivity fmax: model, scaled or handsfield, not {s!r}")
+        return s
+    return (s in ("true", "1", "yes")) if k in ("physiology", "calibrated") else float(s)
 
 
 def read_setup(path):
@@ -146,7 +159,9 @@ def _num(v):
 
 
 def tag(s):
-    return f"r{_num(s['reserve'])}_e{_num(s['exponent'])}_p{int(bool(s['physiology']))}_s{_num(s['strength'])}_f{_num(s['filter'])}"
+    return (f"r{_num(s['reserve'])}_e{_num(s['exponent'])}_p{int(bool(s['physiology']))}_s{_num(s['strength'])}_f{_num(s['filter'])}"
+            + ("_cal" if s.get("calibrated") else "")
+            + ("" if s.get("fmax", "model") == "model" else "_" + {"scaled": "x1", "handsfield": "hf"}[s["fmax"]]))
 
 
 def designs(base, spec):
@@ -184,6 +199,81 @@ def _strength_model(model, factor, out):
     return out
 
 
+def calibrated_model(model, subject_xml, out):
+    """A copy of ``model`` with the muscles of a CEINMS calibrated subject: max_isometric_force = maxIsometricForce x
+    strengthCoefficient, optimal_fiber_length, tendon_slack_length (plain XML). -> out."""
+    if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(model), os.path.getmtime(subject_xml)):
+        return out
+    sub = {}
+    for m in ET.parse(subject_xml).getroot().iter("mtu"):
+        g = lambda k: float(m.findtext(k))                       # noqa: E731
+        try:
+            sub[m.findtext("name").strip()] = (g("maxIsometricForce") * g("strengthCoefficient"),
+                                               g("optimalFibreLength"), g("tendonSlackLength"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    tree = ET.parse(model); n = 0
+    for el in tree.getroot().iter():
+        nm = el.get("name")
+        if nm in sub and el.find("max_isometric_force") is not None:
+            f0, lo, lt = sub[nm]
+            el.find("max_isometric_force").text = f"{f0:.10g}"
+            if el.find("optimal_fiber_length") is not None:
+                el.find("optimal_fiber_length").text = f"{lo:.10g}"
+            if el.find("tendon_slack_length") is not None:
+                el.find("tendon_slack_length").text = f"{lt:.10g}"
+            n += 1
+    if not n:
+        raise ValueError(f"no muscle of {model} is in {subject_xml}")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tree.write(out, encoding="UTF-8", xml_declaration=True)
+    return out
+
+
+def fmax_model(model, fmax, sens, trial_path, log=print):
+    """The SO model of an fmax setting (see DEFAULTS). -> path."""
+    if fmax == "model":
+        return model
+    x1 = re.sub(r"_mvicx[0-9.]+(?=(_|\.osim))", "", model)
+    if not os.path.isfile(x1):
+        raise FileNotFoundError(f"fmax {fmax}: the x1 model {x1} is not there (the iteration's model is {model})")
+    if fmax == "scaled":
+        return x1
+    import yaml
+    from bioscout.model import scale_muscle_forces as _smf
+    sd = trial_path
+    while sd and not os.path.isfile(os.path.join(sd, "session.yaml")):
+        sd = os.path.dirname(sd) if os.path.dirname(sd) != sd else None
+    cfg = yaml.safe_load(open(os.path.join(sd, "session.yaml"), encoding="utf-8")) if sd else {}
+    mass, h = float(cfg.get("body_mass")), cfg.get("height")
+    it = os.path.basename(os.path.dirname(os.path.abspath(trial_path)))
+    gen = ((cfg.get("iterations") or {}).get(it) or {}).get("model_generic")
+    gpath = None
+    if gen:                                                       # relative to the project (the folder with project.yaml)
+        pd_ = sd
+        while pd_ and not os.path.isfile(os.path.join(pd_, "project.yaml")):
+            pd_ = os.path.dirname(pd_) if os.path.dirname(pd_) != pd_ else None
+        for base in ([pd_] if pd_ else []) + [sd]:
+            for cand in (os.path.join(base, gen), os.path.join(base, "initial_submission", gen)):
+                if os.path.isfile(cand):
+                    gpath = cand; break
+            if gpath:
+                break
+    out = os.path.join(sens, "_models", "handsfield.osim")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    _smf.scale_max_isometric_force(x1, out, mass, float(h) if h else None, generic_model=gpath)
+    log(f"  [SO sensitivity] Handsfield forces: {mass:g} kg, {h} m"
+        + (f", Lopt ratio vs {os.path.basename(gpath)}" if gpath else ", volume ratio only (generic model not found)")
+        + f" -> {os.path.relpath(out, trial_path)}")
+    return out
+
+
+def _subject_calibrated(t):
+    """<iteration>/ceinms_calibration/subjectCalibrated.xml of the trial ``t``, or None."""
+    p = os.path.join(os.path.dirname(os.path.abspath(t.path)), "ceinms_calibration", "subjectCalibrated.xml")
+    return p if os.path.isfile(p) else None
+
+
 def _ik_range(ik):
     try:
         with open(ik, encoding="utf-8", errors="replace") as fh:
@@ -207,7 +297,7 @@ def _one_pyosim(job):
         os.makedirs(d, exist_ok=True)
         t0, t1 = _ik_range(ik)
         act = os.path.join(d, "actuators_so.xml")
-        _soa.build_from_spec({**act_spec, "default": float(s["reserve"])}, model, idsto, act, t0, t1)
+        _soa.write_for_run(act_spec, model, idsto, act, t0, t1, reserve=s.get("reserve"))
         quiet = lambda *_: None
         _so.run(Model(model), ik, idsto, d, actuators=act, cutoff=float(s["filter"]), log=quiet, prefix="SO",
                 exponent=float(s["exponent"]), physiology=bool(s["physiology"]), strength=float(s["strength"]))
@@ -245,9 +335,10 @@ def _one(job):
             pass
         mdl = model if float(s["strength"]) == 1.0 else _strength_model(model, float(s["strength"]), os.path.join(d, "model_strength.osim"))
         act = os.path.join(d, "actuators_so.xml")
-        _soa.build_from_spec({**act_spec, "default": float(s["reserve"])}, mdl, idsto, act, t0, t1)
-        _os.run_so(osim_modelPath=mdl, ik_output=ik, grf_xml=grf, setup_xml=os.path.join(d, "setup_SO.xml"),
-                   actuators=act, resultsDir=d, activation_exponent=float(s["exponent"]),
+        _soa.write_for_run(act_spec, mdl, idsto, act, t0, t1, reserve=s.get("reserve"))
+        jm, fs, _ = _soa.plan(mdl, act)                           # muscles-only model: the file is the ONE actuator source
+        _os.run_so(osim_modelPath=jm, ik_output=ik, grf_xml=grf, setup_xml=os.path.join(d, "setup_SO.xml"),
+                   actuators=fs, resultsDir=d, activation_exponent=float(s["exponent"]),
                    use_muscle_physiology=bool(s["physiology"]), lowpass=float(s["filter"]))
         force = _pick(_mfp(os.path.join(d, SO_FORCE)))
         if not os.path.isfile(force):
@@ -461,11 +552,13 @@ def run_so_sensitivity(t, setup_file, *, jobs=1, replace=False, contributions=Tr
     base, spec = read_setup(setup_file)
     if not spec:
         raise ValueError(f"{setup_file}: no <sensitivity> section")
-    act_spec = getattr(t, "so_actuators", None)
-    if not isinstance(act_spec, dict):
-        raise ValueError("so --sensitivity needs the iteration's so_actuators as a rule (a mapping with `default:`) in session.yaml, "
-                         "so the reserve strength can be varied")
     ap = lambda p: p if os.path.isabs(str(p)) else os.path.join(t.path, str(p))
+    act_spec = getattr(t, "so_actuators", None)
+    if not isinstance(act_spec, dict):                           # a fixed actuators file (2026-12-07)
+        f = ap(getattr(t, "actuators_so", "") or "")
+        if not os.path.isfile(f):
+            raise ValueError("so --sensitivity needs the iteration's so_actuators (a rule with `default:`, or an actuators file)")
+        act_spec = {"file": f}
     ik, idsto, grf, model = ap(t.ik), ap(t.id), ap(t.setup_grf), str(t.model_dir)
     for what, p in (("joint angles", ik), ("inverse dynamics", idsto), ("GRF setup", grf), ("model", model)):
         if not os.path.isfile(p):
@@ -479,7 +572,17 @@ def run_so_sensitivity(t, setup_file, *, jobs=1, replace=False, contributions=Tr
     jsrc = ap(t.setup_jra) if getattr(t, "setup_jra", None) else None
     if not (jsrc and os.path.isfile(jsrc)):
         jsrc = os.path.join(str(getattr(t, "setup_dir", "")), "setup_JRA.xml")
-    jobs_list = [(os.path.join(sens, tag(s)), model, ik, idsto, grf, dict(act_spec), jsrc, s, engine) for s in todo]
+    cal = None
+    if any(s.get("calibrated") for s in todo):
+        sx = _subject_calibrated(t)
+        if not sx:
+            raise FileNotFoundError("so sensitivity calibrated: true needs <iteration>/ceinms_calibration/subjectCalibrated.xml "
+                                    "(run the CEINMS calibration of this iteration first)")
+        cal = calibrated_model(model, sx, os.path.join(sens, "_models", "calibrated.osim"))
+        log(f"  [SO sensitivity] calibrated muscles: {os.path.relpath(sx, t.path)} -> {os.path.relpath(cal, t.path)}")
+    fm = {f: fmax_model(model, f, sens, t.path, log) for f in {s.get("fmax", "model") for s in todo if not s.get("calibrated")}}
+    jobs_list = [(os.path.join(sens, tag(s)), cal if s.get("calibrated") else fm[s.get("fmax", "model")], ik, idsto, grf,
+                  dict(act_spec), jsrc, s, engine) for s in todo]
     failed = []
 
     def done(n, tg, err):

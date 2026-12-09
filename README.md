@@ -4,7 +4,7 @@
 
 <h1 align="center">BioScout</h1>
 
-<p align="center">v3.3.3 &nbsp;·&nbsp; <em>beta — the API may still move</em></p>
+<p align="center">v3.4.0 &nbsp;·&nbsp; <em>beta — the API may still move</em></p>
 
 <p align="center"><strong>A Python toolbox for musculoskeletal modelling.</strong></p>
 

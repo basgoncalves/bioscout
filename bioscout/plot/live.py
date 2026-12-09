@@ -80,10 +80,32 @@ def _read_state():
 RUN_STALE_S = 2 * 3600          # a run whose last step is older than this is taken as gone (killed, crashed)
 
 
+def _pid_alive(pid):
+    """True unless the process is known to be gone (a crash or a closed terminal leaves no 'ended' mark)."""
+    try:
+        pid = int(pid)
+        if os.name == "nt":
+            import ctypes
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h)
+            return not ok or code.value == 259             # STILL_ACTIVE
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, ValueError):
+        return False
+    except Exception:                                            # noqa: BLE001
+        return True
+
+
 def _runs(s):
-    """{pid: {current, step, t, trials}} of the commands still running (ended or stale ones dropped)."""
+    """{pid: {current, step, t, trials}} of the commands still running (ended, stale or dead ones dropped)."""
     now = time.time()
-    return {k: r for k, r in (s.get("runs") or {}).items() if not r.get("ended") and now - float(r.get("t") or 0) < RUN_STALE_S}
+    return {k: r for k, r in (s.get("runs") or {}).items()
+            if not r.get("ended") and now - float(r.get("t") or 0) < RUN_STALE_S and _pid_alive(k)}
 
 
 def _mine(s, **kw):
@@ -224,7 +246,8 @@ def begin(trial_paths, label="", verbose=False):
         with _STATE_LOCK:
             s = _read_state()
             _mine(s, trials=trials or s.get("trials", []), current=(trials[0] if trials else s.get("current")),
-                  step=label or "")
+                  step=label or "", cmd=" ".join(os.path.basename(a) if i == 0 else a for i, a in enumerate(sys.argv)),
+                  t0=time.time())
             _write_state(s)
         h = _alive()
         if h and abs(float(h.get("code", 0)) - _code_stamp()) > 1:   # bioscout was updated: restart it
@@ -499,8 +522,33 @@ def _sessions_list(state):
                 td = os.path.dirname(eb)
                 its.setdefault(os.path.basename(os.path.dirname(td)), []).append(os.path.basename(td))
             proj = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(sd))))   # <project>/simulations/<subj>/<ses>
-            out.append(dict(path=sd, project=proj, label=f"{proj} · {os.path.basename(os.path.dirname(sd))}/{os.path.basename(sd)}", its=its))
+            out.append(dict(path=sd, project=proj, label=f"{proj} · {os.path.basename(os.path.dirname(sd))}/{os.path.basename(sd)}", its=its,
+                            tags={it: _it_tags(os.path.join(sd, "3_iterations", it), tns) for it, tns in its.items()}))
     return out
+
+
+#: what an iteration's trials hold, shown next to its name in the iteration menu (2026-12-07)
+_TAGS = (("ID", ("external_biomechanics/inverse_dynamics.sto",)),
+         ("SO", ("muscle_forces/so/StaticOptimization_force.sto", "muscle_forces/so/SO_StaticOptimization_force.sto")),
+         ("CEINMS", ("muscle_forces/ceinms/*/MuscleForces.sto",)),
+         ("mew", ("muscle_forces/mew/MuscleForces.sto",)),
+         ("CMC", ("muscle_forces/cmc/*.sto",)), ("Moco", ("muscle_forces/moco/moco_force.sto",)),
+         ("JRA", ("joint_contact_forces/jra_*.sto",)),
+         ("sens", ("muscle_forces/*/sensitivity/sensitivity.csv", "muscle_forces/mew/*/sensitivity.csv")))
+
+
+def _it_tags(it_dir, trials):
+    """["ID", "SO", "JRA", ...]: the results any trial of the iteration has (a few globs, cached by folder mtime)."""
+    import glob
+    key = (it_dir, max((os.path.getmtime(os.path.join(it_dir, t)) for t in trials if os.path.isdir(os.path.join(it_dir, t))), default=0))
+    if key in _TAG_CACHE:
+        return _TAG_CACHE[key]
+    out = [n for n, pats in _TAGS if any(glob.glob(os.path.join(it_dir, t, p)) for t in trials for p in pats)]
+    _TAG_CACHE[key] = out
+    return out
+
+
+_TAG_CACHE = {}
 
 
 def _tid(p):
@@ -525,12 +573,15 @@ PAGE_TRIAL = """<!doctype html><html lang="en"><head><meta charset="utf-8"><titl
 <script type="module">
 import { sessionPageV2 as sessionPage } from "/bs/sessionskin_v2.js";   // sessionhtml.js in the summary_v2 look (2026-12-01)
 const $ = (id) => document.getElementById(id), host = $("host"), st = $("st"), fol = $("follow");
-let L = [], run = null, shown = "", stamp = 0, lastStep = "", lastFetch = 0, busy = false;
+let L = [], run = null, shown = "", stamp = 0, lastStep = "", lastFetch = 0, busy = false, api = null;
+// the step tags (ID · SO · CEINMS ...) in small capitals: an <option> takes plain text only, no smaller font for part of it
+const SC = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ", small = (x) => String(x).replace(/[a-z]/gi, (c) => SC[c.toLowerCase().charCodeAt(0) - 97]);
 const DOT = "● ";                                     // red dot in the dropdowns = what is running now
 let R = [];                                                // every running command: [{ses, it, trial, step, t}], newest first
-function fill(sel, items, pick, isRun) {
-  const key = items.join("|") + "#" + items.map(isRun).join("");
-  if (sel.dataset.k !== key) { sel.innerHTML = items.map((v) => `<option value="${v}" ${isRun(v) ? 'style="color:#e02424;font-weight:600"' : ""}>${isRun(v) ? DOT : ""}${v}</option>`).join(""); sel.dataset.k = key; }
+function fill(sel, items, pick, isRun, tagOf) {
+  const tg = (v) => { const t = tagOf ? tagOf(v) : null; return t && t.length ? "\u2003\u2009" + small(t.join(" · ")) : (tagOf ? "\u2003" + small("(empty)") : ""); };
+  const key = items.join("|") + "#" + items.map(isRun).join("") + items.map(tg).join("");
+  if (sel.dataset.k !== key) { sel.innerHTML = items.map((v) => `<option value="${v}" ${isRun(v) ? 'style="color:#e02424;font-weight:600"' : (tagOf && !(tagOf(v) || []).length ? 'style="color:#77787f"' : "")}>${isRun(v) ? DOT : ""}${v}${tg(v)}</option>`).join(""); sel.dataset.k = key; }
   if (pick && items.includes(pick)) sel.value = pick;
   sel.classList.toggle("run", isRun(sel.value));
 }
@@ -539,7 +590,7 @@ function menus(want) {
   fill($("ses"), L.map((x) => x.path), S.path, (v) => R.some((r) => r.ses === v));
   [...$("ses").options].forEach((o) => { const x = L.find((y) => y.path === o.value); if (x) o.textContent = (R.some((r) => r.ses === x.path) ? DOT : "") + x.label; });
   const its = Object.keys(S.its), it = its.includes(want.it) ? want.it : its[0];
-  fill($("it"), its, it, (v) => R.some((r) => r.ses === S.path && r.it === v));
+  fill($("it"), its, it, (v) => R.some((r) => r.ses === S.path && r.it === v), (v) => (S.tags || {})[v] || []);
   const trs = S.its[it] || [], tr = trs.includes(want.trial) ? want.trial : trs[0];
   fill($("tr"), trs, tr, (v) => R.some((r) => r.ses === S.path && r.it === it && r.trial === v));
   return { ses: S.path, it, trial: tr };
@@ -559,7 +610,7 @@ async function show(w, force) {
       d.running = R.filter((r) => r.ses === w.ses);
       const y = key === shown ? scrollY : 0, root = document.createElement("div"); host.replaceChildren(root);
       if (!d.trials.length) root.innerHTML = `<div id="wait">${w.it} / ${w.trial}: no results yet -- the page fills in as the steps finish.</div>`;
-      else { await sessionPage(d, root); scrollTo(0, y); }
+      else { api = await sessionPage(d, root); scrollTo(0, y); }
     }
   } catch (e) { st.textContent = "could not read: " + e; }
   busy = false;
@@ -572,6 +623,7 @@ async function tick() {
   const now = Date.now() / 1000;
   st.innerHTML = R.length ? R.map((r) => `<span class="rundot"></span>${(L.find((x) => x.path === r.ses) || { label: "" }).label} · <b>${r.it}</b> · ${r.trial} · ${r.step} (${Math.round(now - r.t)}s ago)`).join(" &nbsp; ") : "idle";
   const w = menus(fol.checked && run ? run : (shown ? pick() : (run || {})));
+  if (api && api.setRunning && w) api.setRunning(R.filter((r) => r.ses === w.ses && r.it === w.it && r.trial === w.trial));   // red dot on the step running now
   await show(w, false);
   setTimeout(tick, 3000);
 }
@@ -587,11 +639,26 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>BioS
 #livebar select.run{border-color:#e02424;box-shadow:0 0 0 1px #e02424}#livebar a{color:#9ab}#livebar .sub{color:#9a9aa2}
 .rundot{display:inline-block;width:14px;height:14px;border-radius:50%;background:#e02424;box-shadow:0 0 0 0 rgba(224,36,36,.7);animation:runpulse 1.4s infinite;vertical-align:-2px;margin-right:6px}
 @keyframes runpulse{0%{box-shadow:0 0 0 0 rgba(224,36,36,.7)}70%{box-shadow:0 0 0 9px rgba(224,36,36,0)}100%{box-shadow:0 0 0 0 rgba(224,36,36,0)}}
-#wait{padding:40px;color:#9a9aa2;font:14px system-ui}</style>
+#wait{padding:40px;color:#9a9aa2;font:14px system-ui}
+#livebar{position:sticky;top:0;z-index:1000} #host header{top:var(--lb,0px)!important}
+#wrap{display:flex}#runs{width:250px;flex:none;position:sticky;top:var(--lb,0px);height:calc(100vh - var(--lb,0px));overflow:auto;background:#16171b;color:#e8e8ea;font:12px system-ui,Segoe UI,sans-serif;border-right:1px solid #33343a}
+#runs h4{margin:8px 10px 4px;font-size:12px;color:#9a9aa2;text-transform:uppercase}#runs .r{padding:7px 10px;border-bottom:1px solid #26272c;cursor:pointer}
+/* live layout (2026-12-08): the summary table on top (about 10 rows, drag to resize), then 3D | JCF | kinematics | moments,
+   the last three in ONE scroll box */
+#host .topbox{grid-template-columns:minmax(300px,0.8fr) minmax(0,2.4fr)!important}
+#host .topbox > #tabcol{grid-column:1 / -1;max-width:none!important} #host .topbox > .tabtog{display:none}
+#host #tab .tabscroll{height:330px;max-height:none!important;resize:vertical;min-height:120px} #host .topbox > .m3l{grid-column:1}
+#host .liveplots{grid-column:2;height:min(74vh,720px);overflow-y:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:start;min-width:0}
+#host .liveplots > div{display:flex;flex-direction:column;gap:6px;min-width:0}
+#host .liveplots .m3r{height:auto!important} #host .liveplots .grid{display:flex!important;flex-direction:column;gap:6px;padding:0!important}
+#host .liveplots .p{height:230px!important;flex:none!important;min-height:0}
+#host .topbox > .livekq{grid-column:1 / -1;margin:0;padding:0} #host .livekq h2 ~ h2,#host .livekq > p.note ~ h2{display:none}
+#host .liveplots h3{margin:2px 4px;font-size:12px;color:#9a9aa2;font-weight:500}
+#runs .r:hover,#runs .r.on{background:#23242a}#runs .c{color:#9a9aa2;word-break:break-all;font-size:11px;margin-top:3px}#host{flex:1;min-width:0}</style>
 <script src="/bs/plotly-2.35.2.min.js"></script></head><body>
 <div id="livebar"><b>BioScout live</b> session <select id="ses"></select>
 <label><input type="checkbox" id="follow" checked> follow the running command</label><span id="st" class="sub">connecting ...</span><span style="flex:1"></span><a href="/project" title="every session of the project">project view</a> <a href="/trial" title="one run at a time">single run view</a></div>
-<div id="host"><div id="wait">waiting for a bioscout command ...</div></div>
+<div id="wrap"><aside id="runs"><h4>running now</h4><div id="rl"></div></aside><div id="host"><div id="wait">waiting for a bioscout command ...</div></div></div>
 <script type="module">
 import { sessionPageV2 as sessionPage } from "/bs/sessionskin_v2.js";   // sessionhtml.js in the summary_v2 look (2026-12-01)
 const $ = (id) => document.getElementById(id), st = $("st"), host = $("host"), sel = $("ses"), fol = $("follow");
@@ -615,6 +682,16 @@ async function tick0() {
   const here = R.filter((r) => r.ses === ses), now = Date.now() / 1000;
   st.innerHTML = R.length ? R.map((r) => `<span class="rundot"></span>${(L.find((x) => x.path === r.ses) || { label: "" }).label} · <b>${r.it}</b> · ${r.step} (${Math.round(now - r.t)}s ago)`).join(" &nbsp; ")
     : "idle -- no bioscout command running";
+  const fmt = (x) => x >= 3600 ? `${Math.floor(x / 3600)}h${String(Math.floor(x % 3600 / 60)).padStart(2, "0")}` : x >= 60 ? `${Math.floor(x / 60)}m` : `${Math.round(x)}s`;
+  const meth = (st_) => { const u = String(st_ || "").toUpperCase(); return ["CEINMS", "MEW", "CMC", "MOCO"].find((m) => u.includes(m)) || "SO"; };
+  const where = (p) => { const q = String(p || "").split(String.fromCharCode(92)).join("/").split("/"), k = q.lastIndexOf("simulations");
+    return k > 0 ? [q[k - 1], q[k + 1], q[k + 2]] : q.slice(-3); };        // project, subject, session
+  $("rl").innerHTML = R.length ? R.map((r) => { const [pj, sb, se] = where(r.ses), m = meth(r.step);
+    return `<div class="r ${r.ses === ses ? "on" : ""}" data-s="${r.ses}" data-it="${r.it}" data-tr="${r.trial || ""}" data-me="${m.toLowerCase()}" title="${r.step}"><span class="rundot"></span>${pj} · ${sb} · ${se} · <b>${r.it}</b> · ${r.trial || ""} · ${m}</div>`; }).join("")
+    : '<div class="r">idle</div>';
+  $("rl").querySelectorAll(".r[data-s]").forEach((e) => e.onclick = async () => {
+    fol.checked = false; const same = sel.value === e.dataset.s; sel.value = e.dataset.s;
+    if (!same) { lastKey = ""; await tick0(); } focusRun(e.dataset.it, e.dataset.tr, e.dataset.me); });
   if (api && api.setRunning) api.setRunning(here);
   // re-read when this session's running step changes or another session is picked, else every 30 s
   const key = ses + "|" + here.map((r) => r.it + r.trial + r.step).join(";");
@@ -627,13 +704,34 @@ async function tick0() {
         const y = ses === shown ? scrollY : 0; stamp = d.stamp; shown = ses; d.running = here;
         const root = document.createElement("div"); host.replaceChildren(root);           // a fresh root each time: no doubled event handlers
         if (!d.trials.length) root.innerHTML = `<div id="wait">${d.title}: no results yet -- the page fills in as the steps finish.</div>`;
-        else { api = await sessionPage(d, root); scrollTo(0, y); }
+        else { api = await sessionPage(d, root); liveLayout(root); scrollTo(0, y); }
       }
     } catch (e) { st.textContent = "could not read the session: " + e; }
     busy = false;
   }
   return true;
 }
+function liveLayout(root) {   // 3D | JCF | kinematics | moments, one scroll for the three plot columns (live page only)
+  const tb = root.querySelector(".topbox"), jcf = root.querySelector(".m3r"), kin = root.querySelector("#kin"), mom = root.querySelector("#mom_hip");
+  if (!tb || tb.querySelector(".liveplots")) return;
+  const sec = kin && kin.parentElement !== tb ? kin.parentElement : null;   // the kinematics + moments section (its coordinate picker)
+  const box = document.createElement("div"); box.className = "liveplots";
+  const col = (title, el) => { const c = document.createElement("div"); c.insertAdjacentHTML("beforeend", `<h3>${title}</h3>`); if (el) c.appendChild(el); box.appendChild(c); };
+  col("joint contact force", jcf); col("joint kinematics", kin); col("joint moments (N m/kg)", mom && mom.parentElement);
+  if (sec && sec !== root) { sec.classList.add("livekq"); tb.insertBefore(sec, tb.querySelector(".m3l")); }   // above the 3D view
+  tb.appendChild(box);
+  setTimeout(() => window.dispatchEvent(new Event("resize")), 50);    // Plotly: redraw at the new widths
+}
+function focusRun(it, trial, me) {   // a "running now" card: show only that iteration and trial
+  const root = host.firstElementChild; if (!root) return;
+  const set = (g, v) => root.querySelectorAll(`input[data-g=${g}]`).forEach((el) => {
+    const on = el.value === v; if (el.checked !== on) { el.checked = on; el.dispatchEvent(new Event("change", { bubbles: true })); } });
+  if (it) set("it", it); if (trial) set("tr", trial);
+  if (me) { const r = root.querySelector(`input[name=me][value=${me}]`);         // the method that is running
+    if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); } }
+}
+const _lb = () => document.documentElement.style.setProperty("--lb", $("livebar").offsetHeight + "px");   // frozen top bar
+addEventListener("resize", _lb); _lb();
 async function tick() { const ok = await tick0(); setTimeout(tick, ok ? 3000 : 10000); }
 tick();
 </script></body></html>"""
@@ -764,7 +862,9 @@ class _H(BaseHTTPRequestHandler):
             S.paths = {t["id"]: t["path"] for t in trials}
             cur = s.get("current")
             runs = [dict(ses=_session_of(r["current"])[0], it=_session_of(r["current"])[1], trial=_session_of(r["current"])[2],
-                         step=r.get("step", ""), t=r.get("t", 0)) for r in _runs(s).values() if r.get("current")]
+                         step=r.get("step", ""), t=r.get("t", 0), pid=k, cmd=r.get("cmd", ""), t0=r.get("t0", r.get("t", 0)),
+                         n=len(r.get("trials") or []))
+                    for k, r in _runs(s).items() if r.get("current")]
             runs.sort(key=lambda r: -r["t"])
             return self._send(200, json.dumps(dict(trials=trials, current=_tid(cur) if cur else None,
                                                    step=s.get("step", ""), t=s.get("t", 0), runs=runs)))

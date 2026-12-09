@@ -54,7 +54,7 @@ __all__ = ["VERBS", "build_parser", "route", "main", "legacy_hint"]
 
 #: Root verbs. ``__main__`` checks this before it builds the legacy parser.
 VERBS = ("help", "init", "web", "settings", "model", "simulate", "session", "project",
-         "plot", "utils", "open", "update")
+         "plot", "results", "utils", "open", "update")
 
 #: Subcommand -> the verb it lives under. These are the words people reach for
 #: at the top level because that is where the old flags were (`bioscout --env`),
@@ -126,6 +126,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "empty (existing files are never overwritten)")
 
     # -- web / settings ------------------------------------------------------ #
+    ed = sub.add_parser("edit", help="edit a text file (session.yaml, setup .xml ...) in a small window: Save / Save copy")
+    ed.add_argument("path", help="the file to edit")
+    ed.add_argument("--port", type=int, default=0, help="local port (default: any free one)")
     w = sub.add_parser("web", help="open BioScout Web (the app, in your browser)")
     w.add_argument("--local", nargs="?", const="", metavar="BIOSCOUT_WEB_DIR",
                    help="serve a local bioscout_web checkout instead of the hosted app "
@@ -838,6 +841,10 @@ def _direct(ns: argparse.Namespace) -> Optional[int]:
         st = ensure(create=bool(ns.create))
         return 0 if (st["match"] or st["env_exists"]) else 1
 
+    if v == "edit":
+        from bioscout.edit import edit
+        return edit(ns.path, port=ns.port)
+
     if v == "web":
         return _web(ns)
 
@@ -942,8 +949,12 @@ def _simulate_stage(a, ns) -> int:
                 _td = os.path.join(_dir, tn)
                 _cd = os.path.join(_td, "joint_contact_forces", "contributions")
                 have = sorted(x[:-4] for x in os.listdir(_cd) if _is.match(x)) if os.path.isdir(_cd) else []
-                if not have and os.path.isfile(os.path.join(_td, "muscle_forces", "so", "StaticOptimization_force.sto")):
-                    have = ["so"]                             # SO ran, its contributions never did
+                # every solver that has muscle forces, whether or not its contributions exist yet (3.3.16: before,
+                # a trial with contributions/so.sto counted as done and its missing ceinms.sto was never made)
+                if os.path.isfile(os.path.join(_td, "muscle_forces", "so", "StaticOptimization_force.sto")) and "so" not in have:
+                    have.append("so")
+                if os.path.isfile(os.path.join(_td, "joint_contact_forces", "jra_ceinms.sto")) and "ceinms" not in have:
+                    have.append("ceinms")
                 if not have:
                     continue
                 if have and not ns.replace and all(os.path.isfile(os.path.join(_cd, f"{k}.sto")) for k in have):
@@ -953,6 +964,8 @@ def _simulate_stage(a, ns) -> int:
                     itr = itr or s.iteration(it)
                     t = itr.trial(tn)
                     for k in have:
+                        if not ns.replace and os.path.isfile(os.path.join(_cd, f"{k}.sto")):
+                            continue                         # 3.3.18: only the missing solver(s); before, SO was redone too
                         _f, _t0 = os.path.join(_cd, f"{k}.sto"), time.time()
                         out = t.run_jra_contributions(forces_type=k, replace=True)
                         if k not in (out or {}) or not os.path.isfile(_f) or os.path.getmtime(_f) < _t0 - 2:
@@ -1442,9 +1455,11 @@ def _simulate_moco_trials(session, o):
 FORWARDS = {
     ("update",): "bioscout.session.update:main",
     ("sensitivity",): "bioscout.sensitivity.cli:main",          # project sensitivity (2026-12-03)
+    ("results",): "bioscout.results.cli:main",                  # results compare pipelines (2026-12-07)
     ("simulate", "run-tool"): "bioscout.simulate.run_tool:main",
     ("simulate", "run_tool"): "bioscout.simulate.run_tool:main",
     ("simulate", "moco"): "bioscout.simulate.moco.cli:main",
+    ("simulate", "mewtwo"): "bioscout.simulate.mew.mewtwo_batch:main",   # mewtwo for every session x iteration x trial (2026-12-08)
     ("simulate", "ceinms_emg"): "bioscout.emg.ceinms_quality:main",
     ("simulate", "ceinms-emg"): "bioscout.emg.ceinms_quality:main",
     ("model", "check"): "bioscout.cli:_model_check",

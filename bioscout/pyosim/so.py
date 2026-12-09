@@ -47,7 +47,7 @@ def f_velocity(v):                     # v: fibre velocity / (vmax * lopt), shor
 
 
 def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, cutoff=6.0, log=print, prefix="SO",
-        passive=False, muscle_weights=None, exponent=2.0, physiology=True, strength=1.0):
+        passive=False, muscle_weights=None, exponent=2.0, physiology=True, strength=1.0, emg=None, emg_weight=0.0):
     """passive=False (default) matches OpenSim's StaticOptimization, which applies only the active
     fibre force a * F0 * fl * fv * cos(pennation); True adds the passive fibre force on top.
     muscle_weights: {name or name prefix: w} -> cost sum(w * a^2) instead of sum(a^2), e.g.
@@ -55,7 +55,10 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
     An exact name wins over a prefix; prefixes match both sides (iliacus_r, iliacus_l).
     exponent: cost sum(w * |a|^exponent) (OpenSim's activation_exponent; 2 = sum of squares).
     physiology=False: muscle force = a * F0, no force-length-velocity or pennation (OpenSim's
-    use_muscle_physiology=false). strength: every F0 x this."""
+    use_muscle_physiology=false). strength: every F0 x this.
+    emg / emg_weight (2026-12-09, EMG-assisted SO): emg = {muscle name: (t, normalised envelope 0-1)}; the cost gains
+    emg_weight * sum over those muscles of (a - e(t))^2, so activations follow the measured EMG where the moments allow
+    (moments still matched exactly). No calibration, no activation dynamics: not CEINMS."""
     model = model_path if isinstance(model_path, Model) else Model(model_path)
     osim = model_path if isinstance(model_path, str) else getattr(model, "path", None)
     paths = Paths(model, osim)
@@ -119,6 +122,12 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
                 w[k] = float(mw[max(hit, key=len)])
     if muscle_weights:
         log("[so] weighted muscles: " + ", ".join(f"{m['name']} x{w[k]:g}" for k, m in enumerate(mus) if w[k] != 1))
+    gam = float(emg_weight or 0); emk = np.zeros(len(mus) + len(an)); E = np.zeros((len(t), len(mus) + len(an)))
+    for k, m in enumerate(mus):                                  # EMG-tracked muscles: mask and target per frame
+        if gam > 0 and emg and m["name"] in emg:
+            te, ve = emg[m["name"]]; emk[k] = 1.0; E[:, k] = np.clip(np.interp(t, te, ve), 0.01, 1.0)
+    if gam > 0:
+        log(f"[so] EMG-assisted: {int(emk.sum())} muscles track their EMG, weight {gam:g}")
     n = len(t); X = np.zeros((n, len(mus) + len(an))); x = np.full(len(mus) + len(an), 0.05); x[len(mus):] = 0
     viol = np.zeros(n); failed = 0; pe = float(exponent)
     if pe != 2 or not physiology or float(strength) != 1:
@@ -132,7 +141,7 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
             Afull = np.vstack([np.ones((ncs, nx)), np.eye(nx)])  # dense pattern: values change, structure does not
             Kd = sparse.csc_matrix(Afull)
             qp = osqp.OSQP()
-            qp.setup(P=sparse.csc_matrix(np.diag(2 * w)), q=np.zeros(nx), A=Kd,
+            qp.setup(P=sparse.csc_matrix(np.diag(2 * (w + gam * emk))), q=np.zeros(nx), A=Kd,
                      l=np.concatenate([np.zeros(ncs), lb]), u=np.concatenate([np.zeros(ncs), ub]),
                      eps_abs=1e-9, eps_rel=1e-9, max_iter=20000, polish=True, verbose=False, warm_start=True)
             rows = Kd.indices; cols = np.repeat(np.arange(nx), np.diff(Kd.indptr))
@@ -143,7 +152,7 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
         A = np.hstack([R[i] * Fa[i][None], A_c]); b = tau[i] - R[i] @ Fp[i]
         if qp is not None:
             Mx = np.vstack([A, np.eye(A.shape[1])])
-            qp.update(Ax=Mx[rows, cols], l=np.concatenate([b, lb]), u=np.concatenate([b, ub]))
+            qp.update(Ax=Mx[rows, cols], l=np.concatenate([b, lb]), u=np.concatenate([b, ub]), q=-2 * gam * emk * E[i])
             r = qp.solve()
             ok = r.info.status_val in (1, 2) and r.x is not None and np.all(np.isfinite(r.x))
             if ok:
@@ -151,7 +160,8 @@ def run(model_path, coords_mot, id_sto, out_dir, actuators=None, t_range=None, c
                 if i % 50 == 0:
                     log(f"[so] frame {i + 1}/{n}")
                 continue                                         # else fall through to SLSQP for this frame
-        res = minimize(lambda z: float(np.sum(w * np.abs(z) ** pe)), x, jac=lambda z: pe * w * np.abs(z) ** (pe - 1) * np.sign(z), method="SLSQP", bounds=list(zip(lb, ub)),
+        res = minimize(lambda z: float(np.sum(w * np.abs(z) ** pe) + gam * np.sum(emk * (z - E[i]) ** 2)), x,
+                       jac=lambda z: pe * w * np.abs(z) ** (pe - 1) * np.sign(z) + 2 * gam * emk * (z - E[i]), method="SLSQP", bounds=list(zip(lb, ub)),
                        constraints=[{"type": "eq", "fun": lambda z: A @ z - b, "jac": lambda z: A}],
                        options={"maxiter": 200, "ftol": 1e-8})
         x = np.clip(res.x, lb, ub); X[i] = x; viol[i] = np.abs(A @ x - b).max()

@@ -232,7 +232,7 @@ table{border-collapse:collapse;margin:6px 18px;background:var(--panel);font-size
 td,th{border:1px solid var(--line);padding:3px 8px;text-align:right} th{background:var(--th)} td:first-child,th:first-child{text-align:left}
 td.act{text-align:left;font-size:11px;color:var(--mute);max-width:170px} .topbox{display:grid;grid-template-columns:minmax(0,max-content) minmax(280px,0.75fr) minmax(300px,1fr);gap:6px 4px;align-items:start;padding-right:12px}
 @media (max-width:1300px){.topbox{grid-template-columns:1fr 1fr}} @media (max-width:800px){.topbox{grid-template-columns:1fr}}
-.tabscroll{max-height:min(62vh,600px);overflow:auto;margin:6px 18px;border:1px solid var(--line)} .tabscroll table{margin:0} .tabscroll tr:first-child th{position:sticky;top:0;z-index:2} .tabscroll tr:nth-child(2) th{position:sticky;top:21px;z-index:2}
+.tabscroll{max-height:min(62vh,600px);overflow:auto;resize:vertical;margin:6px 18px;border:1px solid var(--line)} .tabscroll table{margin:0} .tabscroll tr:first-child th{position:sticky;top:0;z-index:2} .tabscroll tr:nth-child(2) th{position:sticky;top:21px;z-index:2}
 .actsets{margin:4px 18px;font-size:11px;color:var(--mute);max-width:760px} .actsets p{margin:1px 0} #tab td.act{text-align:center;font-size:12px;color:inherit}
 #tab td,#tab th{padding:2px 5px} #tab .gsep{border-left:2px solid var(--mute)} #tabcol{max-width:48vw;min-width:0} #tab td.lnk{text-align:left;white-space:nowrap} #tab td.lnk a{color:inherit;margin-right:5px}
 .ctrl{margin:4px 0 0;font-size:12px} .ctrl .row{margin:1px 0;gap:3px 14px}
@@ -1011,11 +1011,11 @@ table.colsized td,table.colsized th{overflow:hidden;text-overflow:ellipsis}
     const ivRow = JOINTS.map((j) => { const v = []; const seen = new Set();
       for (const e of E) if (st.trials.has(e.trial) && !seen.has(e.uid) && ivOK(e) && e.R.invivo[j]) { seen.add(e.uid); v.push(peak(e.R.invivo[j])); }
       return `<td>${msd(v)}</td><td></td><td></td>`; }).join("");
-    root.querySelector("#tab").innerHTML = `<div class=tabscroll><table><tr><th rowspan=2>${altRows ? `${altHead} (${st.by === "meth" ? "" : st.method.toUpperCase() + ", "}${st.side})` : `iteration (${st.method.toUpperCase()}, ${st.side}) <button class=tiny data-all=it>all</button><button class=tiny data-none=it>none</button><button class=tiny data-bytrial=1 title="add one row per ${unit} for the highlighted iteration under the iteration rows">${st.byTrial ? "− per " + unit : "+ per " + unit}</button>`}</th><th rowspan=2 title="highlight: up to 3 iterations shown in the 3D view, thick in the plots">3D</th><th rowspan=2>trial pages</th><th rowspan=2 title="SO actuator set: the letters are spelled out under the table">act.</th><th rowspan=2>n</th>${JOINTS.map((j) => `<th colspan=3>${j}</th>`).join("")}${JOINTS.map((j, k) => `<th colspan=2 ${k ? "" : "class=gsep "}title="the muscles' moment (the method's groups without the reserve actuators, ligaments included) vs inverse dynamics, N m/kg: what the reserves had to make up">${j} moment</th>`).join("")}<th colspan=2 class=gsep title="activation vs the EMG envelope (0-1), mean over the muscles with an EMG channel">EMG</th></tr>
+    root.querySelector("#tab").innerHTML = `<div class=tabscroll><table><tr><th rowspan=2>${altRows ? `${altHead} (${st.by === "meth" ? "" : st.method.toUpperCase() + ", "}${st.side})` : `iteration (${st.method.toUpperCase()}, ${st.side}) <button class=tiny data-all=it>all</button><button class=tiny data-none=it>none</button><button class=tiny data-bytrial=1 title="add one row per ${unit} for the highlighted iteration under the iteration rows">${st.byTrial ? "− per " + unit : "+ per " + unit}</button>`}</th><th rowspan=2 title="highlight: up to 3 iterations shown in the 3D view, thick in the plots">3D</th><th rowspan=2>trial pages</th><th rowspan=2 title="SO actuator set of each iteration (hover a letter for its set):&#10;${SETS.map((x, k) => `${letter(k)} = ${String(x).replace(/"/g, "&quot;")} (${ITS.filter((it) => (it.actuators || "–") === x).length})`).join("&#10;")}">actuators <span style="cursor:help;opacity:.75">ⓘ</span></th><th rowspan=2>n</th>${JOINTS.map((j) => `<th colspan=3>${j}</th>`).join("")}${JOINTS.map((j, k) => `<th colspan=2 ${k ? "" : "class=gsep "}title="the muscles' moment (the method's groups without the reserve actuators, ligaments included) vs inverse dynamics, N m/kg: what the reserves had to make up">${j} moment</th>`).join("")}<th colspan=2 class=gsep title="activation vs the EMG envelope (0-1), mean over the muscles with an EMG channel">EMG</th></tr>
       <tr>${JOINTS.map(() => "<th title='peak joint contact force (BW)'>peak</th><th title='RMSE vs in vivo (BW)'>RMSE</th><th title='r² vs in vivo'>r²</th>").join("")}${JOINTS.map((j, k) => `<th ${k ? "" : "class=gsep "}title='RMSE muscles vs ID (N m/kg)'>RMSE</th><th title='r² muscles vs ID'>r²</th>`).join("")}<th class=gsep title='RMSE activation vs EMG'>RMSE</th><th title='r² activation vs EMG'>r²</th></tr>${altRows ? altRows.join("") : rows.map((r) => r.replace(/^<tr data-it="([^"]*)">/, (m, n) => { const c = tint(n); return c ? `<tr style="background:${c}">` : "<tr>"; })).join("")}
       <tr><td><i>in vivo</i></td><td></td><td></td><td></td><td></td>${ivRow}${"<td></td>".repeat(2 * JOINTS.length + 2)}</tr>${altRows ? "" : unitRows}</table></div>
       <div class=actsets>${jc && hi > lo ? `<p><b>row colour</b> = ${jc} RMSE vs in vivo over the ticked iterations: <span style="background:rgba(44,160,44,.5)">&nbsp;best&nbsp;</span> → no colour → <span style="background:rgba(214,39,40,.5)">&nbsp;worst&nbsp;</span></p>` : ""}
-      <p><b>SO actuator sets</b></p>${SETS.map((x, k) => `<p><b>${letter(k)}</b> = ${x} <span style="opacity:.6">(${ITS.filter((it) => (it.actuators || "–") === x).length})</span></p>`).join("")}</div>`;
+</div>`;
     colResize(root.querySelector("#tab table"), "bioscout.colw:" + data.title + ":summary");
   }
 
@@ -1525,7 +1525,26 @@ table.colsized td,table.colsized th{overflow:hidden;text-overflow:ellipsis}
     } catch (e) { /* gone */ } });
     window.dispatchEvent(new Event("resize")); }, 60));
   // the live page marks the iteration bioscout is running now (a red dot in the table) without rebuilding the page
-  return { setRunning(r) { const k = (v) => [].concat(v || []).map((x) => `${x.it}|${x.trial}|${x.step}`).join(";"); if (k(r) === k(data.running)) return; data.running = r || null; table(); } };
+  // live page (2026-12-07): a red dot on the step running now -- the Method button of the method it computes (SO, CEINMS,
+  // MOCO, MEW, CMC, mew variants), else a "running: <step>" tag in the Method row (IK, ID, scaling ...)
+  function markSteps() {
+    root.querySelectorAll(".stepdot,.steptag").forEach((x) => x.remove());
+    const run = [].concat(data.running || []).filter((r) => r && r.step && (!data.single || ITS.some((i) => i.name === r.it)));
+    if (!run.length) return;
+    const inp = [...root.querySelectorAll("input[name=me]")], esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hit = (m, step) => [m.key, m.label].some((w) => w && new RegExp(`(^|[^a-z0-9])${esc(w)}([^a-z0-9]|$)`, "i").test(step.replace(/^[^:]*:\s*/, "")));
+    const rest = [];
+    for (const r of run) {
+      const ms = MALL.filter((m) => hit(m, String(r.step)));
+      const tip = `running now: ${r.it} · ${r.trial || ""} · ${r.step}`.replace(/"/g, "&quot;");
+      if (!ms.length) { rest.push(tip.slice(13)); continue; }
+      for (const m of ms) { const i = inp.find((x) => x.value === m.key); if (i && !i.parentNode.querySelector(".stepdot")) i.insertAdjacentHTML("afterend", `<span class="rundot stepdot" title="${tip}"></span>`); }
+    }
+    const row = inp.length && inp[0].closest(".row");
+    if (row && rest.length) row.insertAdjacentHTML("beforeend", `<span class=steptag style="margin-left:14px;color:#e02424;font-size:12px"><span class=rundot style="width:10px;height:10px"></span>running: ${rest.map((t) => String(t).replace(/^.*·\s*/, "")).join(", ")}</span>`);
+  }
+  markSteps();
+  return { setRunning(r) { const k = (v) => [].concat(v || []).map((x) => `${x.it}|${x.trial}|${x.step}`).join(";"); if (k(r) === k(data.running)) return; data.running = r || null; table(); markSteps(); } };
 }
 
 /** <project>/summary_project.html and the live page's project view (2026-12-01): every session of a project.

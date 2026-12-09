@@ -229,6 +229,8 @@ def discover_trial(trial_dir) -> Dict[str, Optional[str]]:
             os.path.join(exp, "emg_filtered_normalised.mot"),
             os.path.join(exp, "emg_filtered.mot"))
         found["grf_xml"] = _first_existing(os.path.join(exp, "GRF.xml"))
+        if os.environ.get("BIOSCOUT_MEW_EMG") and os.path.isfile(os.environ["BIOSCOUT_MEW_EMG"]):
+            found["emg"] = os.environ["BIOSCOUT_MEW_EMG"]       # the mew sensitivity's emg_filter run
     else:
         found["grf_xml"] = None
     # a self-contained trial (the lab engine) keeps GRF.xml beside grf.mot in inputs/
