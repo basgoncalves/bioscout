@@ -11,3 +11,7 @@ recursive-include bioscout/setup_files *.xml *.txt
 recursive-include bioscout/models *.osim *.txt *.json *.vtp *.stl *.obj
 recursive-include bioscout/model/tps *.xml *.yaml *.md
 recursive-include bioscout/templates *.yaml *.md *.trc *.mot *.xml
+
+# keep the wheel under PyPI's 100 MiB (see setup.py exclude_package_data)
+prune bioscout/models/generic/GPK/dev
+exclude bioscout/utils/shot_analysis_card.png bioscout/utils/app_window.png

@@ -110,6 +110,9 @@ setup(
     # rejected upload. ceinms.py unzips it on first run.
     exclude_package_data={
         'bioscout.simulate.ceinms.bin': ['torch_cpu.dll'],
+        # keep the wheel under PyPI's 100 MiB: GPK dev variants and two README screenshots are not needed at run time
+        'bioscout.models': ['generic/GPK/dev/*', 'generic/GPK/dev/*/*', 'generic/GPK/dev/*/*/*'],
+        'bioscout.utils': ['shot_analysis_card.png', 'app_window.png'],
     },
     entry_points={
         'console_scripts': [
